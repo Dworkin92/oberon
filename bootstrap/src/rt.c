@@ -339,19 +339,10 @@ static VMMod *findMod(VM *vm, const char *name) {
   return NULL;
 }
 
-static VMMod *loadMod(VM *vm, const char *name, const char *dir, int *tc) {
-  VMMod *existing = findMod(vm, name);
+/* register an already-parsed module (main module may come from memory) */
+static VMMod *loadModMem(VM *vm, LoadedModule *lm, const char *dir, int *tc) {
+  VMMod *existing = findMod(vm, lm->name);
   if (existing) return existing;
-  char path[600];
-  if (!findModuleFile(name, dir, 0, path, sizeof path)) {
-    fprintf(stderr, "cannot load module '%s' (searched from '%s')\n", name, dir);
-    exit(1);
-  }
-  LoadedModule *lm = loadModuleFile(path);
-  if (!lm) {
-    fprintf(stderr, "cannot load module '%s' (%s)\n", name, path);
-    exit(1);
-  }
   if (vm->nmods >= 256) {
     fprintf(stderr, "too many modules (max 256: gid is stored in one address byte)\n");
     exit(1);
@@ -422,7 +413,23 @@ static VMMod *loadMod(VM *vm, const char *name, const char *dir, int *tc) {
   return m;
 }
 
-VM *vmLoad(const char *mainObcPath) {
+static VMMod *loadMod(VM *vm, const char *name, const char *dir, int *tc) {
+  VMMod *existing = findMod(vm, name);
+  if (existing) return existing;
+  char path[600];
+  if (!findModuleFile(name, dir, 0, path, sizeof path)) {
+    fprintf(stderr, "cannot load module '%s' (searched from '%s')\n", name, dir);
+    exit(1);
+  }
+  LoadedModule *lm = loadModuleFile(path);
+  if (!lm) {
+    fprintf(stderr, "cannot load module '%s' (%s)\n", name, path);
+    exit(1);
+  }
+  return loadModMem(vm, lm, dir, tc);
+}
+
+static VM *vmInit(void) {
   initBasicTypes();
   VM *vm = calloc(1, sizeof(VM));
   vm->heapCap = 4096;
@@ -436,6 +443,11 @@ VM *vmLoad(const char *mainObcPath) {
   vmTagBaseCap = 256;
   vmTagBase = calloc(vmTagBaseCap, sizeof(int));
   tagCounter = 0;
+  return vm;
+}
+
+VM *vmLoad(const char *mainObcPath) {
+  VM *vm = vmInit();
   /* dir of main file */
   char dir[600];
   strcpy(dir, ".");
@@ -455,6 +467,21 @@ VM *vmLoad(const char *mainObcPath) {
   char *dot = strrchr(name, '.');
   if (dot) *dot = 0;
   loadMod(vm, name, dir, &tagCounter);
+  vm->running = 1;
+  vm->haltCode = 0;
+  return vm;
+}
+
+/* load the main module from an embedded .obc byte array (ob2c --embed);
+   imports still resolve from the search path starting at `dir` */
+VM *vmLoadMem(const unsigned char *data, size_t len, const char *dir) {
+  VM *vm = vmInit();
+  LoadedModule *lm = loadModuleMem(data, len);
+  if (!lm) {
+    fprintf(stderr, "cannot load embedded module (bad .obc data)\n");
+    exit(1);
+  }
+  loadModMem(vm, lm, dir ? dir : ".", &tagCounter);
   vm->running = 1;
   vm->haltCode = 0;
   return vm;

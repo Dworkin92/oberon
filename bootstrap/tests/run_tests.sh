@@ -4,7 +4,10 @@
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
 BIN=build/bin
-export OBERON_HOME="$ROOT/build"   # exercise the OBERON_HOME/lib search path
+# Windows-style root for env vars read by the NATIVE exes (MSYS does not translate
+# arbitrary env vars: "/c/..." in OBERON_PATH is not understood by fopen on Windows)
+WINROOT=$(echo "$ROOT" | sed 's|^/\([a-zA-Z]\)/|\U\1:/|')
+export OBERON_HOME="$WINROOT/build"   # exercise the OBERON_HOME/lib search path
 mkdir -p tests/expected tests/out
 rm -f ../lib/*.obc   # force recompilation of library modules from lib/*.Mod
 # FFI : les binaires natifs linkent src/ffi_glue.c (LoadLibrary/GetProcAddress/CALLC) ;
@@ -123,6 +126,34 @@ run_vmtest() {
   fi
 }
 
+# embed phase: ob2c --embed embarque le .obc principal dans le C généré ;
+# l'exe natif tourne SANS le fichier .obc (imports via OBERON_PATH/OBERON_HOME/lib)
+run_embedtest() {
+  local name=$1; local input=$2; shift 2
+  if ! $BIN/ob2c.exe "examples/$name.obc" --embed -o "tests/out/$name.emb.c" 2> "tests/out/$name.emb.ob2c.log"; then
+    echo "FAIL-EMBED $name (ob2c --embed)"; cat "tests/out/$name.emb.ob2c.log"; fail=$((fail+1)); return
+  fi
+  if ! $CC -O2 -std=gnu11 -w -Isrc -o "tests/out/$name.emb.exe" "tests/out/$name.emb.c" src/rt.c src/ob.c src/model.c src/module.c $FFI_O -lm 2> "tests/out/$name.emb.gcc.log"; then
+    echo "FAIL-EMBED $name (gcc)"; head -5 "tests/out/$name.emb.gcc.log"; fail=$((fail+1)); return
+  fi
+  # run from ROOT (relative file paths of the examples work as in the other phases) ;
+  # the .obc is NOT passed: main module is embedded, imports resolve via OBERON_PATH + OBERON_HOME/lib
+  # (Windows-style paths in OBERON_PATH: the native exe does not understand /c/...)
+  if [ -n "$input" ]; then
+    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.emb.exe" "$@" > "tests/out/$name.emb.txt" 2>&1
+  else
+    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.emb.exe" "$@" > "tests/out/$name.emb.txt" 2>&1
+  fi
+  sed -i 's/\r$//' "tests/out/$name.emb.txt"
+  if diff -q "tests/expected/$name.txt" "tests/out/$name.emb.txt" > /dev/null; then
+    echo "PASS-EMBED $name"
+    pass=$((pass+1))
+  else
+    echo "FAIL-EMBED $name (output differs)"; diff "tests/expected/$name.txt" "tests/out/$name.emb.txt" | head -10
+    fail=$((fail+1))
+  fi
+}
+
 # native VM.Mod phase (étape 5): VM.Mod transpilé en C par ob2c, compilé par gcc
 run_vmntest() {
   local name=$1; local input=$2; shift 2
@@ -145,14 +176,15 @@ run_vmntest() {
 for m in Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo; do
   run_test "$m" ""
   run_ctest "$m" ""
+  run_embedtest "$m" ""
   run_vmtest "$m" ""
   run_vmntest "$m" ""
 done
-run_test Echo '7\n2.5\nOberon\n';        run_ctest Echo '7\n2.5\nOberon\n';   run_vmtest Echo '7\n2.5\nOberon\n';   run_vmntest Echo '7\n2.5\nOberon\n'
-run_test Bytes 'AB\000\377';             run_ctest Bytes 'AB\000\377';      run_vmtest Bytes 'AB\000\377';      run_vmntest Bytes 'AB\000\377'
-run_test SysDemo '' alpha 42;            run_ctest SysDemo '' alpha 42;     run_vmtest SysDemo '' alpha 42;     run_vmntest SysDemo '' alpha 42
+run_test Echo '7\n2.5\nOberon\n';        run_ctest Echo '7\n2.5\nOberon\n';   run_embedtest Echo '7\n2.5\nOberon\n'; run_vmtest Echo '7\n2.5\nOberon\n';   run_vmntest Echo '7\n2.5\nOberon\n'
+run_test Bytes 'AB\000\377';             run_ctest Bytes 'AB\000\377';      run_embedtest Bytes 'AB\000\377';    run_vmtest Bytes 'AB\000\377';      run_vmntest Bytes 'AB\000\377'
+run_test SysDemo '' alpha 42;            run_ctest SysDemo '' alpha 42;     run_embedtest SysDemo '' alpha 42;   run_vmtest SysDemo '' alpha 42;     run_vmntest SysDemo '' alpha 42
 # LexDump : test du scanner Oberon selfhost/OCS.Mod (dump des tokens de Hello.Mod)
-run_test LexDump '' examples/Hello.Mod; run_ctest LexDump '' examples/Hello.Mod; run_vmtest LexDump '' examples/Hello.Mod; run_vmntest LexDump '' examples/Hello.Mod
+run_test LexDump '' examples/Hello.Mod; run_ctest LexDump '' examples/Hello.Mod; run_embedtest LexDump '' examples/Hello.Mod; run_vmtest LexDump '' examples/Hello.Mod; run_vmntest LexDump '' examples/Hello.Mod
 # SqlDemo passe par lib/Sqlite.Mod : binding PUR Oberon au-dessus du FFI SYSTEM
 # (LOADLIB "sqlite3.dll" -> C:\Local\Tools\sqlite3\sqlite3.dll en repli, SYMBOL, CALLC).
 

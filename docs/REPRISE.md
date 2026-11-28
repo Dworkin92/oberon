@@ -11,8 +11,9 @@ plus VM réécrite en Oberon **en threaded code**, et **auto-hébergement attein
 ~2900 lignes, 103 procs)** émet des `.obc` **octet-identiques** au stage-0 C sur les 31 exemples,
 **et OC.Mod se compile lui-même : OC.obc → OC2.obc → OC3.obc, point fixe byte-identique** 🎉
 (`obvm OC.obc OC.Mod -o OC2.obc`, `cmp OC.obc OC2.obc`).
-**Tests : 151/151** = 31 exemples × 4 moteurs (obvm C, natif ob2c+gcc, VM.Mod sur obvm,
-VM.Mod natif) + 31 phases **PASS-OC** (cmp du .obc produit par OC.Mod vs stage-0).
+**Tests : 181/181** (28/11 soir) = 30 exemples × 5 moteurs (obvm C, natif ob2c+gcc,
+**natif ob2c `--embed` autonome sans .obc**, VM.Mod sur obvm, VM.Mod natif)
++ phases **PASS-OC** (cmp du .obc produit par OC.Mod vs stage-0).
 Dont `SqlDemo.Mod` (SQLite via **FFI pur Oberon** : `lib/Sqlite.Mod` au-dessus de
 `SYSTEM.CALLC/LOADLIB/SYMBOL` ids 80–89, glue C `src/ffi_glue.c`, DLL `sqlite3.dll` chargée à
 l'exécution). Sémantique : le body de chaque module chargé tourne au démarrage (dépendances
@@ -23,6 +24,13 @@ CASE de type, `CAP`, **`FORWARD`** ajouté 28/11 — `S_FORWARD`=65 append-only)
 (`OP_PROCVAL`=88 / `OP_CALLP`=89, `CLOSURE_TAG`, handlers `H_OP_*`, `telem`/`ElemCells` dans VM.Mod).
 Toolchain : gcc/clang winlibs **16.2.0** (`/c/Local/Tools/mingw64-16.2.0`), préféré dans
 build.sh/run_tests.sh/Makefile.
+**`ob2c --embed`** (28/11 soir) : embarque le `.obc` principal dans le C généré
+(`obc_embed[]` + `vmLoadMem`) → l'exe natif tourne **sans fichier .obc** (imports via
+OBERON_PATH / $OBERON_HOME/lib) ; phase `PASS-EMBED` dans run_tests.sh. Le parseur `.obc`
+a été refactorisé sur curseur mémoire (`Rd` + `loadModuleMem` dans module.c). Pièges : le
+peek de la section consts ne consomme PAS d'octet (pas de `pos++`) ; dans `OBERON_PATH`
+les chemins doivent être au format **Windows** (`C:/...`) pour les exes natifs — MSYS ne
+traduit pas les variables d'env arbitraires (run_tests.sh calcule `WINROOT`).
 
 ```
 oberon/
@@ -47,6 +55,9 @@ build/bin/obvm.exe ../selfhost/VM.obc examples/Hello.obc   # exécute via VM.Mod
 # natif : build/bin/ob2c.exe examples/Hello.obc -o /tmp/H.c && gcc -O2 -Isrc -o /tmp/h /tmp/H.c \
 #          src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm && /tmp/h examples/Hello.obc
 #          (toujours ajouter src/ffi_glue.c : le runtime C référence les builtins FFI 80–91)
+# natif autonome (--embed : le .obc est embarqué dans le C, plus besoin du fichier) :
+#   build/bin/ob2c.exe examples/Hello.obc --embed -o /tmp/H.c && gcc -O2 -Isrc -o /tmp/h /tmp/H.c \
+#     src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm && /tmp/h   # sans .obc !
 ```
 
 Recherche des imports (dans obc, obvm, ob2c **et** VM.Mod) — premier trouvé gagne :

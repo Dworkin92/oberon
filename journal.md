@@ -130,3 +130,9 @@
   - pièges OC.Mod documentés dans REPRISE.md (pas de champ tableau inline de record en param open array, `&` non court-circuitant, INC/DEC = INTEGER+const, labels CASE = consts locales, OCS.Open lit déjà le 1er token, HALT = ident pas mot-clé).
   - `examples/Fwd.Mod` ajouté (FORWARD, 31e exemple, expected auto-enregistré).
   - bugs corrigés dans la foulée : `OCS.ParseReal` arrondi correctement (mantisse exacte + une seule échelle 10^k, colle à strtod) ; lexer C : `S_FORWARD`=65 append-only, `Obj.forward`, parser FORWARD (reset nparams/nlocals/code à la déclaration réelle).
+- **28/11 (soir tard) — `ob2c --embed` : exécutables natifs 100 % autonomes** :
+  - le C généré par `ob2c` chargeait encore le `.obc` au démarrage (métadonnées : types, globales, chaînes, imports) — l'exe natif n'était pas autonome.
+  - fix : `module.c` refactorisé — parseur `.obc` sur **curseur mémoire** (`Rd`, `rU8/rU32/rU64/rStr(Rd*)`) + `loadModuleMem(data,len)` ; `loadModuleFile` = wrapper qui lit le fichier en mémoire. `rt.c` : `vmInit()` + `loadModMem()` extraits, nouveau **`vmLoadMem(data,len,dir)`** (module principal en mémoire, imports toujours via le chemin de recherche).
+  - `ob2c -e|--embed` : embarque le `.obc` principal en `static const unsigned char obc_embed[]`, `main` généré appelle `vmLoadMem(obc_embed, sizeof obc_embed, ".")` et `vmSetArgs(argc-1, argv+1)` → **l'exe tourne sans le .obc** ; imports via `OBERON_PATH`/`$OBERON_HOME/lib`.
+  - vérifié à la main : Hello embarqué tourne depuis un répertoire sans le .obc ; UseMath embarqué trouve MathLib via OBERON_HOME/lib. Bug attrapé : le peek de la section consts (`cbyte`) consommait un octet de trop (`r.pos++` en trop vs l'ancien `ungetc`) → « truncated .obc » ; corrigé.
+  - `tests/run_tests.sh` : nouvelle phase **PASS-EMBED** (ob2c --embed + gcc + run depuis un répertoire scratch SANS le .obc, OBERON_PATH=examples;selfhost;lib) pour chaque exemple.

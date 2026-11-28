@@ -44,6 +44,7 @@ typedef struct {
 
 /* loader / driver */
 VM *vmLoad(const char *mainObcPath);
+VM *vmLoadMem(const unsigned char *data, size_t len, const char *dir); /* embedded main module (ob2c --embed) */
 void vmSetArgs(int argc, char **argv);
 void rtEnterBody(VM *vm);   /* initial frame: module 0, proc 0 (body) */
 void vmRun(VM *vm);          /* interpreter loop (vm.c) */

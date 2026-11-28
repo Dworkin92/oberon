@@ -63,15 +63,16 @@ bootstrap/examples/Hello.Mod ──[obc]──> Hello.obc ──[obvm]──> ex
 | `obc.exe <file.Mod> [-o file.obc]` | Compilateur Oberon-07 → bytecode. Compile récursivement les modules importés (`M.Mod` → `M.obc`) s'ils n'ont pas encore de `.obc`. |
 | `obvm.exe <file.obc>` | La VM : charge le module + ses imports, exécute le corps du module. Code de sortie = `HALT(n)`. |
 | `obdis.exe <file.obc>` | Désassembleur : tables (types, globales, chaînes, procédures) + code de chaque procédure. |
-| `ob2c.exe <file.obc> [-o file.c]` | **Backend C** : transpile le bytecode en C linéaire (une fonction C par procédure, `goto` pour les sauts, table `procTab` pour les appels). Compiler depuis la racine : `gcc -O2 -Ibootstrap/src file.c bootstrap/src/rt.c bootstrap/src/ob.c bootstrap/src/model.c bootstrap/src/module.c -lm` ; exécuter : `./a.out file.obc [args...]`. |
+| `ob2c.exe <file.obc> [-e\|--embed] [-o file.c]` | **Backend C** : transpile le bytecode en C linéaire (une fonction C par procédure, `goto` pour les sauts, table `procTab` pour les appels). Compiler depuis la racine : `gcc -O2 -Ibootstrap/src file.c bootstrap/src/rt.c bootstrap/src/ob.c bootstrap/src/model.c bootstrap/src/module.c bootstrap/src/ffi_glue.c -lm` ; exécuter : `./a.out file.obc [args...]`. Avec **`--embed`**, le `.obc` du module principal est embarqué dans le C généré (`static const unsigned char obc_embed[]`) : l'exécutable natif tourne **sans aucun fichier `.obc`** (`./a.out [args...]`) — les imports se résolvent via `OBERON_PATH` / `$OBERON_HOME/lib`. |
 
 ## Backend C natif (`ob2c`)
 
 `ob2c` déroule chaque procédure du `.obc` en **C linéaire** (pile explicite,
 `goto L<n>` pour les sauts) ; le `main` généré charge le `.obc` via le runtime
-partagé (`rt.c`) puis appelle directement la procédure corps du module — plus
-de boucle d'interprétation. La suite de tests valide les deux chemins
-(`PASS` = VM, `PASS-C` = natif gcc) : **32/32**.
+partagé (`rt.c`, parseur mémoire `loadModuleMem`) puis appelle directement la
+procédure corps du module — plus de boucle d'interprétation. La suite de tests
+valide les deux chemins (`PASS` = VM, `PASS-C` = natif gcc, `PASS-EMBED` = natif
+avec `.obc` embarqué tournant sans fichier) : **voir `tests/run_tests.sh>**.
 
 Benchmark `bootstrap/examples/Bench.Mod` (boucle arithmétique 20M itérations, `SYSTEM.TICKS`) :
 

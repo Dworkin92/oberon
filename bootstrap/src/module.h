@@ -2,6 +2,7 @@
 #define MODULE_IO_H
 
 #include "model.h"
+#include <stddef.h>
 
 /* A module loaded from a .obc file (used by the compiler for imports,
    and by the VM at runtime). */
@@ -35,6 +36,7 @@ typedef struct LoadedModule {
 
 void writeModule(Module *m, FILE *f);
 LoadedModule *loadModuleFile(const char *path);
+LoadedModule *loadModuleMem(const unsigned char *data, size_t len); /* same, from memory (embedded .obc) */
 /* Search a compiled module `name` starting from dir `dir`:
    dir/name.obc, then dir/../lib/name.obc, then dir/../../lib/name.obc.
    On success writes the found path into out and returns 1, else returns 0. */
@@ -48,12 +50,15 @@ void registerTypeDeep(struct Module *m, struct Type *t); /* deep type registrati
 /* Build import symbol table (Obj CL_MODULE) from a loaded module */
 Obj *moduleObjFromLoaded(LoadedModule *lm, int modId, int exportedOnly);
 
-/* file helpers */
+/* file helpers (write) */
 void wStr(FILE *f, const char *s);
 void wU8(FILE *f, int v);
 void wU32(FILE *f, uint32_t v);
-int rU8(FILE *f);
-uint32_t rU32(FILE *f);
-char *rStr(FILE *f); /* malloc'd */
+/* memory-cursor readers (parse a .obc from memory, e.g. embedded in a binary) */
+typedef struct { const unsigned char *p; size_t len, pos; } Rd;
+int rU8(Rd *r);
+uint64_t rU64(Rd *r);
+uint32_t rU32(Rd *r);
+char *rStr(Rd *r); /* malloc'd */
 
 #endif

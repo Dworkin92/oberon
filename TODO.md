@@ -2,8 +2,8 @@
 
 > ⭐ Après un compactage ou une nouvelle session, repartir de [`docs/REPRISE.md`](docs/REPRISE.md).
 
-État au 28/11/2026 (soir) : étapes 0–5 faites + tout le groupe A (types procéduraux, closures, threaded code, records en ligne) + conformité Oberon-07 (WHILE...ELSIF, CASE de type, CAP, FORWARD) + FFI/DLL + `lib/Sqlite.Mod` + **OCS.Mod (lexer) + OC.Mod (compilateur complet en Oberon, .obc byte-identique, auto-compilation point fixe)**, **151/151 tests** (31 exemples × 4 moteurs :
-`obvm` C, natif `ob2c`+gcc, `VM.Mod` sur obvm, `VM.Mod` natif, + 31 phases PASS-OC). Voir
+État au 28/11/2026 (nuit) : étapes 0–5 faites + tout le groupe A (types procéduraux, closures, threaded code, records en ligne) + conformité Oberon-07 (WHILE...ELSIF, CASE de type, CAP, FORWARD) + FFI/DLL + `lib/Sqlite.Mod` + **OCS.Mod (lexer) + OC.Mod (compilateur complet en Oberon, .obc byte-identique, auto-compilation point fixe)**, **181/181 tests** (30 exemples × 5 phases : `obvm` C, natif `ob2c`+gcc, natif `ob2c --embed`
+autonome, `VM.Mod` sur obvm, `VM.Mod` natif, + phases PASS-OC). Voir
 [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md) pour la vision d'ensemble. **Groupes A ✅ et B ✅ terminés — prochain : groupe C (backend C dans OC.Mod).**
 
 ## ✅ Fait
@@ -12,6 +12,7 @@
 - [x] Étape 1 — module `SYSTEM` (bitwise 64 bits, `ARGC/ARGV`, `TICKS`, `EXIT`, casts `L2I/REALBITS/BITSREAL/I2REAL`)
 - [x] Étape 2 — computed goto dans `vm.c` (×1,44 vs switch)
 - [x] Étape 3 — `ob2c` : `.obc` → C déroulé + gcc (×4 vs obvm sur Bench), runtime `rt.[ch]` partagé
+- [x] **`ob2c --embed`** (28/11 soir) — le `.obc` principal embarqué dans le C généré (`obc_embed[]` + `vmLoadMem`) : **exe natif autonome, tourne sans fichier .obc** (imports via OBERON_PATH/OBERON_HOME/lib) ; parseur `.obc` refactorisé sur curseur mémoire (`loadModuleMem`) ; phase `PASS-EMBED` dans run_tests.sh
 - [x] Étape 4 — `selfhost/VM.Mod` : la VM en Oberon (~700 lignes), phase de tests `PASS-VM`
 - [x] Étape 5 — `VM.Mod` transpilé en natif (`vm_native`), phase `PASS-VMN`
 - [x] Superinstruction `OP_JUMPTABLE` (CASE dense → saut O(1) ; Queens via VM.Mod natif : 523 ms)

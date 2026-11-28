@@ -226,23 +226,30 @@ void writeModule(Module *m, FILE *f) {
   }
 }
 
-/* ---------- read ---------- */
+/* ---------- read (memory cursor: enables embedding the .obc in the binary) ---------- */
 
-int rU8(FILE *f) { return fgetc(f); }
-uint64_t rU64(FILE *f) {
+int rU8(Rd *r) {
+  if (r->pos >= r->len) obError(obLine, "truncated .obc");
+  return r->p[r->pos++];
+}
+uint64_t rU64(Rd *r) {
   uint64_t v = 0;
-  for (int i = 0; i < 8; i++) v |= (uint64_t)fgetc(f) << (8 * i);
+  for (int i = 0; i < 8; i++) v |= (uint64_t)rU8(r) << (8 * i);
   return v;
 }
-uint32_t rU32(FILE *f) {
-  int a = fgetc(f), b = fgetc(f), c = fgetc(f), d = fgetc(f);
-  if (d == EOF) obError(obLine, "truncated .obc file");
-  return (uint32_t)(a | (b << 8) | (c << 16) | ((uint32_t)d << 24));
+uint32_t rU32(Rd *r) {
+  uint32_t v = 0;
+  for (int i = 0; i < 4; i++) v |= (uint32_t)rU8(r) << (8 * i);
+  return v;
 }
-char *rStr(FILE *f) {
-  uint32_t n = rU32(f);
+char *rStr(Rd *r) {
+  uint32_t n = rU32(r);
   char *s = malloc(n + 1);
-  if (n && fread(s, 1, n, f) != n) obError(obLine, "truncated .obc string");
+  if (n) {
+    if (r->pos + n > r->len) obError(obLine, "truncated .obc string");
+    memcpy(s, r->p + r->pos, n);
+    r->pos += n;
+  }
   s[n] = 0;
   return s;
 }
@@ -273,38 +280,37 @@ int findModuleFile(const char *name, const char *dir, int allowMod, char *out, i
   return 0;
 }
 
-LoadedModule *loadModuleFile(const char *path) {
-  FILE *f = fopen(path, "rb");
-  if (!f) return NULL;
-  char magic[4];
-  if (fread(magic, 1, 4, f) != 4 || memcmp(magic, "OBC7", 4) != 0) { fclose(f); return NULL; }
-  if (rU32(f) != 1) { fclose(f); return NULL; }
+LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
+  Rd r = { data, len, 0 };
+  if (len < 8 || memcmp(data, "OBC7", 4) != 0) return NULL;
+  r.pos = 4;
+  if (rU32(&r) != 1) return NULL;
   LoadedModule *lm = calloc(1, sizeof(LoadedModule));
-  char *s = rStr(f); strncpy(lm->name, s, 63); free(s);
-  int ni = (int)rU32(f);
+  char *s = rStr(&r); strncpy(lm->name, s, 63); free(s);
+  int ni = (int)rU32(&r);
   lm->imports = malloc(sizeof(char *) * (ni ? ni : 1));
   lm->nimports = ni;
-  for (int i = 0; i < lm->nimports; i++) lm->imports[i] = rStr(f);
-  lm->globalSize = (int)rU32(f);
-  int ng = (int)rU32(f);
+  for (int i = 0; i < lm->nimports; i++) lm->imports[i] = rStr(&r);
+  lm->globalSize = (int)rU32(&r);
+  int ng = (int)rU32(&r);
   for (int i = 0; i < ng; i++) {
     Obj *o = calloc(1, sizeof(Obj));
-    s = rStr(f); strncpy(o->name, s, 63); free(s);
-    o->offset = (int)rU32(f);
-    uint32_t tidx = rU32(f);
-    o->exported = rU8(f);
+    s = rStr(&r); strncpy(o->name, s, 63); free(s);
+    o->offset = (int)rU32(&r);
+    uint32_t tidx = rU32(&r);
+    o->exported = rU8(&r);
     o->cls = CL_VAR;
     o->type = (Type *)(uintptr_t)(tidx + 1); /* resolve after types are read */
     o->next = lm->exportedVars;
     lm->exportedVars = o;
   }
-  int nt = (int)rU32(f);
+  int nt = (int)rU32(&r);
   lm->ntypes = nt;
   lm->types = calloc(nt ? nt : 1, sizeof(Type *));
   for (int i = 0; i < nt; i++) {
-    int k = rU8(f);
-    char *tn = rStr(f);
-    rU8(f); /* exported flag */
+    int k = rU8(&r);
+    char *tn = rStr(&r);
+    rU8(&r); /* exported flag */
     Type *t;
     switch (k) {
       case TK_INT: t = typeInt; break;
@@ -320,48 +326,48 @@ LoadedModule *loadModuleFile(const char *path) {
     lm->types[i] = t;
     switch (k) {
       case TK_ARRAY: {
-        int nd = (int)rU32(f);
+        int nd = (int)rU32(&r);
         if (nd < 0) { /* 0xFFFFFFFF sentinel: open array (formal param ARRAY OF T) */
           t->isOpen = 1; t->ndim = 1; t->dims[0] = 0x3FFFFFFF; t->total = 0x3FFFFFFF;
         } else {
           t->ndim = nd; t->total = 1;
-          for (int d = 0; d < nd; d++) { t->dims[d] = (int)rU32(f); t->total *= t->dims[d]; }
+          for (int d = 0; d < nd; d++) { t->dims[d] = (int)rU32(&r); t->total *= t->dims[d]; }
         }
-        t->elem = (Type *)(uintptr_t)rU32(f);
+        t->elem = (Type *)(uintptr_t)rU32(&r);
         break;
       }
       case TK_RECORD: {
-        t->payload = (int)rU32(f);
-        uint32_t b = rU32(f);
+        t->payload = (int)rU32(&r);
+        uint32_t b = rU32(&r);
         t->base = (Type *)(uintptr_t)b; /* resolve below */
-        int nf = (int)rU32(f);
+        int nf = (int)rU32(&r);
         Field **tail = &t->fields;
         for (int j = 0; j < nf; j++) {
           Field *fl = calloc(1, sizeof(Field));
-          char *fn = rStr(f); strncpy(fl->name, fn, 63); free(fn);
-          fl->type = (Type *)(uintptr_t)rU32(f);
-          fl->offset = (int)rU32(f);
+          char *fn = rStr(&r); strncpy(fl->name, fn, 63); free(fn);
+          fl->type = (Type *)(uintptr_t)rU32(&r);
+          fl->offset = (int)rU32(&r);
           *tail = fl; tail = &fl->next;
           t->nfields++;
         }
         break;
       }
       case TK_POINTER:
-        t->to = (Type *)(uintptr_t)rU32(f);
+        t->to = (Type *)(uintptr_t)rU32(&r);
         break;
       case TK_PROC: {
-        int np = (int)rU32(f);
+        int np = (int)rU32(&r);
         t->nparams = np;
         Obj **tail = &t->params;
         for (int j = 0; j < np; j++) {
           Obj *pa = calloc(1, sizeof(Obj));
-          uint32_t tidx = rU32(f);
-          pa->isVarParam = rU8(f);
+          uint32_t tidx = rU32(&r);
+          pa->isVarParam = rU8(&r);
           pa->cls = CL_VAR;
           pa->type = (Type *)(uintptr_t)(tidx + 1); /* resolve below */
           *tail = pa; tail = &pa->nextParam;
         }
-        uint32_t ridx = rU32(f);
+        uint32_t ridx = rU32(&r);
         t->result = (Type *)(uintptr_t)(ridx != 0xFFFFFFFFu ? ridx + 1 : 0); /* resolve below */
         break;
       }
@@ -387,52 +393,54 @@ LoadedModule *loadModuleFile(const char *path) {
   for (Obj *o = lm->exportedVars; o; o = o->next)
     o->type = resolveIdx((uintptr_t)o->type - 1, lm->types, nt);
 
-  int np = (int)rU32(f);
+  int np = (int)rU32(&r);
   lm->nprocs = np;
   lm->procs = calloc(np ? np : 1, sizeof(LProc));
   for (int i = 0; i < np; i++) {
     LProc *p = &lm->procs[i];
-    s = rStr(f); strncpy(p->name, s, 63); free(s);
-    p->exported = rU8(f);
-    p->isBody = rU8(f);
-    int npar = (int)rU32(f);
+    s = rStr(&r); strncpy(p->name, s, 63); free(s);
+    p->exported = rU8(&r);
+    p->isBody = rU8(&r);
+    int npar = (int)rU32(&r);
     p->nparams = npar;
     p->params = calloc(npar ? npar : 1, sizeof(Obj *));
     for (int j = 0; j < npar; j++) {
       Obj *pa = calloc(1, sizeof(Obj));
-      s = rStr(f); strncpy(pa->name, s, 63); free(s);
-      uint32_t tidx = rU32(f);
-      pa->isVarParam = rU8(f);
+      s = rStr(&r); strncpy(pa->name, s, 63); free(s);
+      uint32_t tidx = rU32(&r);
+      pa->isVarParam = rU8(&r);
       pa->cls = CL_VAR;
       pa->type = (Type *)(uintptr_t)(tidx + 1);
       p->params[j] = pa;
     }
-    p->nlocals = (int)rU32(f);
-    p->hasResult = rU8(f);
-    uint32_t ridx = rU32(f);
-    p->codelen = (int)rU32(f);
+    p->nlocals = (int)rU32(&r);
+    p->hasResult = rU8(&r);
+    uint32_t ridx = rU32(&r);
+    p->codelen = (int)rU32(&r);
     p->code = malloc(p->codelen ? p->codelen : 1);
-    if (p->codelen && fread(p->code, 1, p->codelen, f) != (size_t)p->codelen)
-      obError(obLine, "truncated code in .obc");
+    if (p->codelen) {
+      if (r.pos + (size_t)p->codelen > r.len) obError(obLine, "truncated code in .obc");
+      memcpy(p->code, r.p + r.pos, (size_t)p->codelen);
+      r.pos += (size_t)p->codelen;
+    }
     for (int j = 0; j < npar; j++)
       p->params[j]->type = resolveIdx((uintptr_t)p->params[j]->type - 1, lm->types, nt);
     p->result = (ridx != 0xFFFFFFFFu) ? resolveIdx(ridx, lm->types, nt) : NULL;
   }
-  int ns = (int)rU32(f);
+  int ns = (int)rU32(&r);
   lm->nstrings = ns;
   lm->strings = calloc(ns ? ns : 1, sizeof(char *));
-  for (int i = 0; i < ns; i++) lm->strings[i] = rStr(f);
+  for (int i = 0; i < ns; i++) lm->strings[i] = rStr(&r);
   /* consts section (optional, appended after strings; absent in old .obc) */
-  int cbyte = fgetc(f);
-  if (cbyte != EOF) {
-    ungetc(cbyte, f);
-    int nc = (int)rU32(f);
+  int cbyte = (r.pos < r.len) ? r.p[r.pos] : -1; /* peek, do not consume */
+  if (cbyte != -1) {
+    int nc = (int)rU32(&r);
     for (int i = 0; i < nc; i++) {
       Obj *o = calloc(1, sizeof(Obj));
-      s = rStr(f); strncpy(o->name, s, 63); free(s);
-      uint32_t tidx = rU32(f);
-      o->cval = (Cell)rU64(f);
-      o->exported = rU8(f);
+      s = rStr(&r); strncpy(o->name, s, 63); free(s);
+      uint32_t tidx = rU32(&r);
+      o->cval = (Cell)rU64(&r);
+      o->exported = rU8(&r);
       o->cls = CL_CONST;
       o->type = (Type *)(uintptr_t)(tidx + 1); /* resolve after types are read */
       o->nextConst = lm->consts;
@@ -442,7 +450,6 @@ LoadedModule *loadModuleFile(const char *path) {
     for (Obj *o = lm->consts; o; o = o->nextConst)
       o->type = resolveIdx((uintptr_t)o->type - 1, lm->types, lm->ntypes);
   }
-  fclose(f);
 
   /* build members list of exported items for import resolution */
   Obj **tail = &lm->members;
@@ -487,6 +494,22 @@ LoadedModule *loadModuleFile(const char *path) {
     cp->cval = o->cval;
     *tail = cp; tail = &cp->next;
   }
+  return lm;
+}
+
+/* file-based wrapper: read the whole file, then parse from memory */
+LoadedModule *loadModuleFile(const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (!f) return NULL;
+  fseek(f, 0, SEEK_END);
+  long n = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  if (n < 0) { fclose(f); return NULL; }
+  unsigned char *buf = malloc((size_t)n ? (size_t)n : 1);
+  if (n && fread(buf, 1, (size_t)n, f) != (size_t)n) { free(buf); fclose(f); return NULL; }
+  fclose(f);
+  LoadedModule *lm = loadModuleMem(buf, (size_t)n);
+  free(buf);
   return lm;
 }
 
