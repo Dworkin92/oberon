@@ -6,7 +6,8 @@
 /* Type kinds */
 enum {
   TK_UNDEF = 0, TK_NIL, TK_INT, TK_REAL, TK_BOOL, TK_CHAR, TK_SET,
-  TK_ARRAY, TK_RECORD, TK_POINTER, TK_LONGINT, TK_PROC
+  TK_ARRAY, TK_RECORD, TK_POINTER, TK_LONGINT, TK_PROC,
+  TK_BYTE /* Oberon-07 predefined type, 0..255 (append-only) */
 };
 
 typedef struct Type Type;
@@ -114,7 +115,7 @@ typedef struct Module {
 
 /* ---- model.c ---- */
 Type *newType(int kind);
-extern Type *typeInt, *typeReal, *typeBool, *typeChar, *typeSet, *typeNil, *typeLongint;
+extern Type *typeInt, *typeReal, *typeBool, *typeChar, *typeSet, *typeNil, *typeLongint, *typeByte;
 extern Type *typeProc0; /* PROCEDURE() with no params/result (PROCV/PROCC casts) */
 extern Type *typeCharArrayAny; /* marker: any ARRAY OF CHAR (Out.String, In.Line, COPY) */
 extern Type *typeAnyPointer;   /* marker: any pointer (DISPOSE param) */

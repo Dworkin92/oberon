@@ -52,6 +52,7 @@ un autre module (`UseMath.Mod`).
 |---|---|---|
 | `INTEGER` | entier signé 32 bits (wraparound) | cellule 64 bits, tronqué à 32 bits |
 | `LONGINT` **(ext)** | entier signé 64 bits | cellule 64 bits |
+| `BYTE` (Oberon-07) | entier 0..255, compatible `INTEGER` dans les deux sens ; contrôle de domaine à l'assignation/param/RETURN (trap si hors plage) | cellule 64 bits |
 | `REAL` | double précision IEEE | 8 octets |
 | `BOOLEAN` | `TRUE` / `FALSE` | 0/1 |
 | `CHAR` | point de code | entier |
@@ -189,6 +190,8 @@ Label = ConstExpr [ ".." ConstExpr ] | QualType   (* CASE de type si le sélecte
 | `CHR(i)` | INTEGER → CHAR | caractère de code `i` |
 | `ENTIER(x)` | REAL → INTEGER | troncature vers zéro |
 | `FLOOR(x)` | REAL → INTEGER | **(ext)** partie entière vers −∞ |
+| `PACK(VAR x: REAL; n: INTEGER)` | — | Oberon-07 §10.2 : `x := x * 2^n` (exact) |
+| `UNPK(VAR x: REAL; VAR n: INTEGER)` | — | Oberon-07 §10.2 : `n :=` exposant, `x` normalisé dans [1,2) |
 | `INC(x [, n])` / `DEC(x [, n])` | VAR INTEGER | `x := x ± n` (n = 1 par défaut) |
 | `INCL(s, e)` / `EXCL(s, e)` | VAR SET, INTEGER | `s := s + {e}` / `s - {e}` |
 | `COPY(x, y)` | char arrays | copie `x` dans `y` |

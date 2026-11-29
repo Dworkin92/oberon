@@ -8,7 +8,8 @@
 /* predefined procedure ids (Obj with modId == -1) */
 enum { PD_ABS = 1, PD_ODD, PD_LEN, PD_ORD, PD_CHR, PD_ENTIER, PD_FLOOR,
        PD_NEW = 20, PD_INC, PD_DEC, PD_INCL, PD_EXCL, PD_COPY, PD_HALT, PD_DISPOSE,
-       PD_PROCV, PD_PROCC, PD_CAP };
+       PD_PROCV, PD_PROCC, PD_CAP,
+       PD_PACK, PD_UNPK }; /* Oberon-07 predefined procedures PACK/UNPK (append-only) */
 
 /* builtin module proc ids (module id 255) */
 enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
@@ -25,7 +26,8 @@ enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
           remplacé par lib/Sqlite.Mod au-dessus du FFI) */
        B_FFI_CALLC = 80, B_FFI_LOADLIB, B_FFI_SYMBOL, B_FFI_FREELIB,
        B_FFI_CSTR, B_FFI_STR, B_FFI_MALLOC, B_FFI_FREE, B_FFI_PEEK, B_FFI_POKE,
-       B_FFI_GETENV = 90, B_FFI_EXEPATH };
+       B_FFI_GETENV = 90, B_FFI_EXEPATH,
+       B_BYTECHK = 92, B_PACK, B_UNPK }; /* Oberon-07 BYTE range check + PACK/UNPK (append-only) */
 
 #define M_VAL 0
 #define M_ADDR 1
@@ -35,7 +37,7 @@ static int curLevel;
 static Obj *builtinOut, *builtinIn, *builtinFiles, *builtinSystem;
 static Obj *withShadows[64]; static int nWithShadows; /* WITH guards: vars shadowed in current scope */
 
-static int isIntLike(Type *t) { return t == typeInt || t == typeLongint; }
+static int isIntLike(Type *t) { return t == typeInt || t == typeLongint || (t && t->kind == TK_BYTE); }
 
 /* ---------- emission helpers ---------- */
 static void emit(int op) { bufU8(&curProc->code, op); }
@@ -130,7 +132,8 @@ static void installPredefined(void) {
   Obj *f = newObj("FALSE", CL_CONST); f->type = typeBool; f->cval = 0; insertObj(f);
   struct { const char *n; Type *t; } basics[] = {
     {"INTEGER", typeInt}, {"REAL", typeReal}, {"BOOLEAN", typeBool},
-    {"CHAR", typeChar}, {"SET", typeSet}, {"LONGINT", typeLongint}
+    {"CHAR", typeChar}, {"SET", typeSet}, {"LONGINT", typeLongint},
+    {"BYTE", typeByte} /* Oberon-07 predefined type */
   };
   for (unsigned i = 0; i < sizeof(basics) / sizeof(basics[0]); i++) {
     Obj *o = newObj(basics[i].n, CL_TYPE);
@@ -156,6 +159,10 @@ static void installPredefined(void) {
   insertObj(mkPredefProc("COPY", PD_COPY, 2, z2, (Type *[]){typeCharArrayAny, typeCharArrayAny}));
   insertObj(mkPredefProc("HALT", PD_HALT, 1, z1, (Type *[]){typeInt}));
   insertObj(mkPredefProc("CAP", PD_CAP, 1, z1, (Type *[]){typeChar}));
+  { int vpack[2] = {1, 0};  /* PACK(VAR x: REAL; n: INTEGER) */
+    insertObj(mkPredefProc("PACK", PD_PACK, 2, vpack, (Type *[]){typeReal, typeInt})); }
+  { int vunpk[2] = {1, 1};  /* UNPK(VAR x: REAL; VAR n: INTEGER) */
+    insertObj(mkPredefProc("UNPK", PD_UNPK, 2, vunpk, (Type *[]){typeReal, typeInt})); }
   /* bit-casts for threaded code (ext): identity, no code emitted */
   { Obj *o = mkPredefProc("PROCV", PD_PROCV, 1, z1, (Type *[]){typeLongint}); o->type = typeProc0; insertObj(o); }
   { Obj *o = mkPredefProc("PROCC", PD_PROCC, 1, z1, (Type *[]){typeProc0}); o->type = typeLongint; insertObj(o); }
@@ -1078,6 +1085,7 @@ static void emitRelation(int op, Type *a, Type *b) {
 
 static Type *parseExpression(void) {
   Type *t = parseSimpleExpr();
+  if (t && t->kind == TK_BYTE) t = typeInt; /* BYTE behaves as INTEGER in expressions (Oberon-07) */
   if (sym == S_EQ || sym == S_NEQ || sym == S_LT || sym == S_LE || sym == S_GT || sym == S_GE ||
       sym == S_IN || sym == S_IS) {
     int op = sym; nextSym();
@@ -1090,6 +1098,7 @@ static Type *parseExpression(void) {
       return typeBool;
     }
     Type *t2 = parseSimpleExpr();
+    if (t2 && t2->kind == TK_BYTE) t2 = typeInt;
     /* type checks */
     if (op == S_IN) { /* checked in emitRelation */ }
     else if (!((isIntLike(t) && isIntLike(t2)) || (t == typeReal && t2 == typeReal) ||
@@ -1111,6 +1120,7 @@ static Type *parseSimpleExpr(void) {
   if (sym == S_PLUS) nextSym();
   else if (sym == S_MINUS) { neg = 1; nextSym(); }
   Type *t = parseTerm();
+  if (t && t->kind == TK_BYTE) t = typeInt; /* BYTE behaves as INTEGER in expressions */
   if (neg) {
     if (t == typeInt) emit(OP_INEG);
     else if (t == typeLongint) emit(OP_LNEG);
@@ -1120,6 +1130,7 @@ static Type *parseSimpleExpr(void) {
   while (sym == S_PLUS || sym == S_MINUS || sym == S_OR) {
     int op = sym; nextSym();
     Type *t2 = parseTerm();
+    if (t2 && t2->kind == TK_BYTE) t2 = typeInt;
     if (op == S_OR) {
       if (t != typeBool || t2 != typeBool) obError(line, "OR requires BOOLEAN");
       emit(OP_OR);
@@ -1448,6 +1459,14 @@ static Type *parseFactor(void) {
 }
 
 /* ---------- procedure calls ---------- */
+static void emitByteCheck(void) {
+  /* BYTE range check (0..255) as a 1-param/1-result builtin call: value stays on stack top */
+  emit(OP_CALL);
+  bufU32(&curProc->code, 255);
+  bufU32(&curProc->code, B_BYTECHK);
+  bufU32(&curProc->code, 0);
+}
+
 static void emitCall(Obj *proc, int mod) {
   uint32_t steps = 0;
   if (mod != 255) steps = (uint32_t)(curLevel - proc->level);
@@ -1534,6 +1553,8 @@ static void parseArgsList(Obj *params, const char *nm) {
         Type *at = parseExpression();
         if (!typeAssignable(p->type, at)) obError(line, "argument type mismatch in '%s'", nm);
         if (p->type == typeReal && at == typeInt) emit(OP_I2F); /* implicit INTEGER -> REAL (ext) */
+        if (p->type->kind == TK_BYTE && (at->kind == TK_INT || at->kind == TK_LONGINT || at->kind == TK_BYTE))
+          emitByteCheck(); /* BYTE value parameter: range check 0..255 */
       }
       p = p->nextParam;
       if (!accept(S_COMMA)) break;
@@ -1551,6 +1572,16 @@ static void parseCallArgs(Obj *proc, int mod) {
 /* ---------- statements ---------- */
 static void predefinedStatement(Obj *o) {
   switch (o->builtinId) {
+    case PD_PACK: case PD_UNPK: {
+      /* PACK(VAR x: REAL; n: INTEGER) / UNPK(VAR x: REAL; VAR n: INTEGER) — Oberon-07 */
+      int bid = (o->builtinId == PD_PACK) ? B_PACK : B_UNPK;
+      parseArgsList(o->params, o->name);
+      emit(OP_CALL);
+      bufU32(&curProc->code, 255);
+      bufU32(&curProc->code, (uint32_t)bid);
+      bufU32(&curProc->code, 0);
+      return;
+    }
     case PD_NEW: {
       expect(S_LPAREN);
       int m2; Obj *a = readFirstIdent(&m2);
@@ -1706,6 +1737,8 @@ static void parseStatement(void) {
         Type *rt = parseExpression();
         if (!typeAssignable(lt, rt)) obError(line, "assignment type mismatch");
         if (lt == typeReal && rt == typeInt) emit(OP_I2F); /* implicit INTEGER -> REAL (ext) */
+        if (lt->kind == TK_BYTE && (rt->kind == TK_INT || rt->kind == TK_LONGINT || rt->kind == TK_BYTE))
+          emitByteCheck(); /* runtime range check 0..255 for BYTE (Oberon-07) */
         emit(OP_STORE_AT);
       }
       return;
@@ -2026,6 +2059,8 @@ static void parseStatement(void) {
           Type *t = parseExpression();
           if (!typeAssignable(curProc->result, t)) obError(line, "RETURN type mismatch");
           if (curProc->result == typeReal && t == typeInt) emit(OP_I2F); /* implicit INTEGER -> REAL (ext) */
+          if (curProc->result->kind == TK_BYTE && (t->kind == TK_INT || t->kind == TK_LONGINT || t->kind == TK_BYTE))
+            emitByteCheck();
         }
       } else if (sym != S_SEMI && !isEndSym()) {
         obError(line, "RETURN takes no expression in a plain procedure");

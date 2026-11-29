@@ -367,6 +367,7 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
       case TK_SET: t = typeSet; break;
       case TK_NIL: t = typeNil; break;
       case TK_LONGINT: t = typeLongint; break;
+      case TK_BYTE: t = typeByte; break;
       default: t = newType(k); break;
     }
     strncpy(t->name, tn, 63); free(tn);

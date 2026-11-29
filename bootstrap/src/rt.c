@@ -756,6 +756,32 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     case 54: /* SYSTEM.I2REAL(x: INTEGER): REAL */
       vm->stack[base] = cellFromDouble((double)(int32_t)arg[0]);
       break;
+    case 92: { /* BYTECHK(v): BYTE range check 0..255, value passes through (Oberon-07) */
+      Cell v = arg[0];
+      if ((int64_t)v < 0 || (int64_t)v > 255)
+        vmRuntimeError(vm, "BYTE value out of range 0..255");
+      vm->stack[base] = v;
+      break;
+    }
+    case 93: { /* PACK(VAR x: REAL; n: INTEGER) : x := x * 2^n (Oberon-07) */
+      Cell a = arg[0]; /* address of x */
+      double x = cellToDouble(memRead(vm, a));
+      int n = (int)(int32_t)arg[1];
+      memWrite(vm, a, cellFromDouble(ldexp(x, n)));
+      break;
+    }
+    case 94: { /* UNPK(VAR x: REAL; VAR n: INTEGER) : n := exponent, x normalized to [1,2) */
+      Cell ax = arg[0], an = arg[1];
+      double x = cellToDouble(memRead(vm, ax));
+      if (x == 0.0) { memWrite(vm, ax, cellFromDouble(0.0)); memWrite(vm, an, 0); }
+      else {
+        int e;
+        double m = frexp(x, &e); /* x = m * 2^e, 0.5 <= |m| < 1 */
+        memWrite(vm, ax, cellFromDouble(m * 2.0)); /* normalize to 1 <= |x| < 2 */
+        memWrite(vm, an, (Cell)(e - 1)); /* x_orig = x_new * 2^n */
+      }
+      break;
+    }
     default:
       vmRuntimeError(vm, "unknown builtin");
   }
@@ -779,6 +805,7 @@ int builtinHasResult(int id) {
     case 47: case 49:
     case 51: case 52: case 53: case 54:
     case 80: case 81: case 82: case 84: case 86: case 88: case 90: case 91: /* FFI w/ result */
+    case 92: /* BYTECHK: 1 param, 1 result (value passes through, range-checked) */
       return 1;
   }
   return 0;
@@ -804,6 +831,8 @@ int builtinNparams(int id) {
     case 80: return 10;                                   /* CALLC(fn, n, a0..a7) */
     case 81: case 83: case 84: case 86: case 87: case 88: case 91: return 1; /* FFI 1 param */
     case 82: case 85: case 89: case 90: return 2;         /* SYMBOL/STR/POKE/GETENV */
+    case 92: return 1;            /* BYTECHK(v) */
+    case 93: case 94: return 2;   /* PACK(x, n), UNPK(x, n) */
     /* 47 (ARGC), 49 (TICKS): 0 params -> default */
   }
   return 0;

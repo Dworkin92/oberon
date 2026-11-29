@@ -1,6 +1,6 @@
 #include "model.h"
 
-Type *typeInt, *typeReal, *typeBool, *typeChar, *typeSet, *typeNil, *typeLongint;
+Type *typeInt, *typeReal, *typeBool, *typeChar, *typeSet, *typeNil, *typeLongint, *typeByte;
 Type *typeProc0;
 Type *typeCharArrayAny;
 Type *typeAnyPointer;
@@ -18,6 +18,7 @@ void initBasicTypes(void) {
   typeSet = newType(TK_SET); strcpy(typeSet->name, "SET");
   typeNil = newType(TK_NIL); strcpy(typeNil->name, "NIL");
   typeLongint = newType(TK_LONGINT); strcpy(typeLongint->name, "LONGINT");
+  typeByte = newType(TK_BYTE); strcpy(typeByte->name, "BYTE");
   typeCharArrayAny = mkArrayType(typeChar, 1, (int[]){0x3FFFFFFF});
   typeCharArrayAny->anyCharArray = 1;
   typeAnyPointer = newType(TK_POINTER);
@@ -82,6 +83,11 @@ int typeAssignable(Type *dst, Type *src) {
   if (dst->kind == TK_PROC && src->kind == TK_NIL) return 1; /* NIL assignable to proc var */
   /* INTEGER widens to LONGINT */
   if (dst->kind == TK_LONGINT && src->kind == TK_INT) return 1;
+  /* BYTE (Oberon-07) is compatible with INTEGER, and vice-versa */
+  if (dst->kind == TK_BYTE && (src->kind == TK_INT || src->kind == TK_BYTE)) return 1;
+  if (dst->kind == TK_INT && src->kind == TK_BYTE) return 1;
+  if (dst->kind == TK_LONGINT && src->kind == TK_BYTE) return 1;
+  if (dst->kind == TK_REAL && src->kind == TK_BYTE) return 1;
   /* INTEGER converts implicitly to REAL (ext) */
   if (dst->kind == TK_REAL && src->kind == TK_INT) return 1;
   /* string literal to ARRAY OF CHAR */

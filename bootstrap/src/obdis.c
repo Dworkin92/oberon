@@ -136,7 +136,7 @@ static const char *kindName(int k) {
     case TK_BOOL: return "BOOLEAN"; case TK_CHAR: return "CHAR";
     case TK_SET: return "SET"; case TK_ARRAY: return "ARRAY";
     case TK_RECORD: return "RECORD"; case TK_POINTER: return "POINTER";
-    case TK_NIL: return "NIL"; case TK_LONGINT: return "LONGINT"; default: return "?";
+    case TK_NIL: return "NIL"; case TK_LONGINT: return "LONGINT"; case TK_BYTE: return "BYTE"; default: return "?";
   }
 }
 

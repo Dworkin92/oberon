@@ -56,9 +56,10 @@ CONST
   B_FFI_CALLC = 80; B_FFI_LOADLIB = 81; B_FFI_SYMBOL = 82; B_FFI_FREELIB = 83;
   B_FFI_CSTR = 84; B_FFI_STR = 85; B_FFI_MALLOC = 86; B_FFI_FREE = 87; B_FFI_PEEK = 88; B_FFI_POKE = 89;
   B_FFI_GETENV = 90; B_FFI_EXEPATH = 91;
+  B_BYTECHK = 92; B_PACK = 93; B_UNPK = 94;  (* Oberon-07 BYTE check, PACK/UNPK *)
 
   (* --- type kinds (bootstrap/src/model.h) --- *)
-  TK_ARRAY = 7; TK_RECORD = 8; TK_POINTER = 9; TK_LONGINT = 10; TK_PROC = 11;
+  TK_ARRAY = 7; TK_RECORD = 8; TK_POINTER = 9; TK_LONGINT = 10; TK_PROC = 11; TK_BYTE = 12;
 
   FILE_TAG = 1073741824;  (* 0x40000000: reserved runtime tag for Files.FileDesc *)
   CLOSURE_TAG = 1073741825; (* 0x40000001: heap tag of closure objects *)
@@ -624,6 +625,8 @@ BEGIN
   | 80: RETURN 10                      (* FFI CALLC(fn, n, a0..a7) *)
   | 81, 83, 84, 86, 87, 88, 91: RETURN 1  (* LOADLIB/FREELIB/CSTR/MALLOC/FREE/PEEK/EXEPATH *)
   | 82, 85, 89, 90: RETURN 2           (* SYMBOL/STR/POKE/GETENV *)
+  | 92: RETURN 1                        (* BYTECHK *)
+  | 93, 94: RETURN 2                    (* PACK, UNPK *)
   ELSE RETURN 0 (* 4, 47, 49 *)
   END
 END;
@@ -633,7 +636,7 @@ BEGIN
   CASE id OF
     20, 21, 23, 25, 27, 28, 29, 31, 32,
     40, 41, 42, 43, 44, 45, 46, 47, 49, 51, 52, 53, 54,
-    80, 81, 82, 84, 86, 88, 90, 91: RETURN 1  (* FFI with result *)
+    80, 81, 82, 84, 86, 88, 90, 91, 92: RETURN 1  (* FFI with result; 92 = BYTECHK *)
   ELSE RETURN 0
   END
 END;
@@ -643,6 +646,7 @@ PROCEDURE CallBuiltin(id, base, nparams: INTEGER);
 VAR ref, ndim, total, hdr, i, n, len, h, c, e: INTEGER;
     hf: Files.File; hx: INTEGER; hr: REAL; hc: CHAR;
     hb: ARRAY 256 OF CHAR; nm: ARRAY 256 OF CHAR;
+    v, bits: LONGINT;
 BEGIN
   CASE id OF
     0: Out.Int(SYSTEM.L2I(stack[base]), SYSTEM.L2I(stack[base+1]))          (* Out.Int *)
@@ -744,6 +748,28 @@ BEGIN
   | 52: stack[base] := SYSTEM.REALBITS(SYSTEM.BITSREAL(stack[base]))            (* SYSTEM.REALBITS *)
   | 53: stack[base] := SYSTEM.REALBITS(SYSTEM.BITSREAL(stack[base]))            (* SYSTEM.BITSREAL *)
   | 54: stack[base] := SYSTEM.REALBITS(SYSTEM.I2REAL(SYSTEM.L2I(stack[base])))  (* SYSTEM.I2REAL *)
+  | 92: (* BYTECHK(v): range 0..255, value passes through *)
+      v := stack[base];
+      IF (v < 0) OR (v > 255) THEN msgbuf := "BYTE value out of range 0..255"; Fatal END;
+      stack[base] := v
+  | 93: (* PACK(VAR x: REAL; n: INTEGER): x := x * 2^n (arithmetic, exact) *)
+      hr := SYSTEM.BITSREAL(MemRead(stack[base]));
+      n := SYSTEM.L2I(stack[base+1]);
+      IF n >= 0 THEN FOR i := 1 TO n DO hr := hr * 2.0 END
+      ELSE FOR i := 1 TO -n DO hr := hr / 2.0 END
+      END;
+      MemWrite(stack[base], SYSTEM.REALBITS(hr))
+  | 94: (* UNPK(VAR x: REAL; VAR n: INTEGER): n := exponent, x normalized to [1,2) *)
+      hr := SYSTEM.BITSREAL(MemRead(stack[base]));
+      hx := 0; IF hr < 0.0 THEN hx := 1; hr := -hr END;
+      e := 0;
+      IF hr # 0.0 THEN
+        WHILE hr >= 2.0 DO hr := hr / 2.0; INC(e) END;
+        WHILE hr < 1.0 DO hr := hr * 2.0; DEC(e) END;
+        IF hx = 1 THEN hr := -hr END
+      END;
+      MemWrite(stack[base], SYSTEM.REALBITS(hr));
+      MemWrite(stack[base+1], e)
   | 80: stack[base] := SYSTEM.CALLC(stack[base], SYSTEM.L2I(stack[base+1]),  (* FFI CALLC *)
         stack[base+2], stack[base+3], stack[base+4], stack[base+5],
         stack[base+6], stack[base+7], stack[base+8], stack[base+9])

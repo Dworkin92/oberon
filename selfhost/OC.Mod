@@ -29,7 +29,7 @@ CONST
 
   (* type kinds — match model.h *)
   TK_UNDEF=0; TK_NIL=1; TK_INT=2; TK_REAL=3; TK_BOOL=4; TK_CHAR=5; TK_SET=6;
-  TK_ARRAY=7; TK_RECORD=8; TK_POINTER=9; TK_LONGINT=10; TK_PROC=11;
+  TK_ARRAY=7; TK_RECORD=8; TK_POINTER=9; TK_LONGINT=10; TK_PROC=11; TK_BYTE=12;
 
   (* object classes — match model.h *)
   CL_CONST=0; CL_VAR=1; CL_TYPE=2; CL_PROC=3; CL_MODULE=4;
@@ -37,7 +37,7 @@ CONST
   (* predefined proc ids — match parser.c *)
   PD_ABS=1; PD_ODD=2; PD_LEN=3; PD_ORD=4; PD_CHR=5; PD_ENTIER=6; PD_FLOOR=7;
   PD_NEW=20; PD_INC=21; PD_DEC=22; PD_INCL=23; PD_EXCL=24; PD_COPY=25;
-  PD_HALT=26; PD_DISPOSE=27; PD_PROCV=28; PD_PROCC=29; PD_CAP=30;
+  PD_HALT=26; PD_DISPOSE=27; PD_PROCV=28; PD_PROCC=29; PD_CAP=30; PD_PACK=31; PD_UNPK=32;
 
   (* builtin module proc ids (module 255) — match parser.c *)
   B_OUT_INT=0; B_OUT_REAL=1; B_OUT_CHAR=2; B_OUT_STRING=3; B_OUT_LN=4;
@@ -52,7 +52,7 @@ CONST
   B_SYS_L2I=51; B_SYS_REALBITS=52; B_SYS_BITSREAL=53; B_SYS_I2REAL=54;
   B_FFI_CALLC=80; B_FFI_LOADLIB=81; B_FFI_SYMBOL=82; B_FFI_FREELIB=83;
   B_FFI_CSTR=84; B_FFI_STR=85; B_FFI_MALLOC=86; B_FFI_FREE=87; B_FFI_PEEK=88; B_FFI_POKE=89;
-  B_FFI_GETENV=90; B_FFI_EXEPATH=91;
+  B_FFI_GETENV=90; B_FFI_EXEPATH=91; B_BYTECHK=92; B_PACK=93; B_UNPK=94;
 
   M_VAL=0; M_ADDR=1; M_VARARG=2;
 
@@ -146,7 +146,7 @@ VAR
   curLevel: INTEGER;
   scopeStack: ARRAY 64 OF Obj;
   scopeTop: INTEGER;
-  typeInt, typeReal, typeBool, typeChar, typeSet, typeNil, typeLongint: Type;
+  typeInt, typeReal, typeBool, typeChar, typeSet, typeNil, typeLongint, typeByte: Type;
   typeProc0, typeCharArrayAny, typeAnyPointer: Type;
   builtinOut, builtinIn, builtinFiles, builtinSystem: Obj;
   withShadows: ARRAY 64 OF Obj; nWithShadows: INTEGER;
@@ -272,6 +272,11 @@ END EmitU32Raw;
 
 PROCEDURE Emit32(op: INTEGER; v: LONGINT);
 BEGIN Emit(op); EmitU32Raw(v) END Emit32;
+
+PROCEDURE EmitByteCheck; (* BYTE range check 0..255 via 1-param/1-result builtin; value stays on stack *)
+BEGIN
+  Emit(OP_CALL); EmitU32Raw(255); EmitU32Raw(B_BYTECHK); EmitU32Raw(0)
+END EmitByteCheck;
 
 PROCEDURE Emit64(op: INTEGER; v: LONGINT);
 VAR i: INTEGER;
@@ -423,6 +428,7 @@ BEGIN
   typeSet := NewType(TK_SET); CopyStr("SET", typeSet.name);
   typeNil := NewType(TK_NIL); CopyStr("NIL", typeNil.name);
   typeLongint := NewType(TK_LONGINT); CopyStr("LONGINT", typeLongint.name);
+  typeByte := NewType(TK_BYTE); CopyStr("BYTE", typeByte.name);
   typeCharArrayAny := NewType(TK_ARRAY);
   typeCharArrayAny.elem := typeChar; typeCharArrayAny.ndim := 1;
   typeCharArrayAny.dims[0] := 1073741823; typeCharArrayAny.total := 1073741823;
@@ -494,7 +500,10 @@ BEGIN
   IF (dst.kind = TK_POINTER) & (src.kind = TK_NIL) THEN RETURN TRUE END;
   IF (dst.kind = TK_PROC) & (src.kind = TK_NIL) THEN RETURN TRUE END;
   IF (dst.kind = TK_LONGINT) & (src.kind = TK_INT) THEN RETURN TRUE END;
-  IF (dst.kind = TK_REAL) & (src.kind = TK_INT) THEN RETURN TRUE END;
+  IF (dst.kind = TK_BYTE) & ((src.kind = TK_INT) OR (src.kind = TK_BYTE)) THEN RETURN TRUE END;
+  IF (dst.kind = TK_INT) & (src.kind = TK_BYTE) THEN RETURN TRUE END;
+  IF (dst.kind = TK_LONGINT) & (src.kind = TK_BYTE) THEN RETURN TRUE END;
+  IF (dst.kind = TK_REAL) & ((src.kind = TK_INT) OR (src.kind = TK_BYTE)) THEN RETURN TRUE END;
   IF (dst.kind = TK_ARRAY) & (src.kind = TK_ARRAY) & src.isStringLit &
      (dst.elem.kind = TK_CHAR) & (src.total <= dst.total) THEN RETURN TRUE END;
   IF (dst.kind = TK_ARRAY) & dst.anyCharArray & (src.kind = TK_ARRAY) &
@@ -679,6 +688,7 @@ BEGIN
   o := NewObj("CHAR", CL_TYPE); o.typ := typeChar; InsertObj(o);
   o := NewObj("SET", CL_TYPE); o.typ := typeSet; InsertObj(o);
   o := NewObj("LONGINT", CL_TYPE); o.typ := typeLongint; InsertObj(o);
+  o := NewObj("BYTE", CL_TYPE); o.typ := typeByte; InsertObj(o); (* Oberon-07 predefined type *)
 
   z1[0] := 0; z2[0] := 0; z2[1] := 0; z1v[0] := 1;
   t1[0] := typeInt;
@@ -711,6 +721,10 @@ BEGIN
   InsertObj(MkPredefProc("HALT", PD_HALT, 1, t1, z1));
   t1[0] := typeChar;
   InsertObj(MkPredefProc("CAP", PD_CAP, 1, t1, z1));
+  t2[0] := typeReal; t2[1] := typeInt; z2[0] := 1; z2[1] := 0;
+  InsertObj(MkPredefProc("PACK", PD_PACK, 2, t2, z2)); (* PACK(VAR x: REAL; n: INTEGER) *)
+  z2[0] := 1; z2[1] := 1;
+  InsertObj(MkPredefProc("UNPK", PD_UNPK, 2, t2, z2)); (* UNPK(VAR x: REAL; VAR n: INTEGER) *)
   t1[0] := typeLongint;
   o := MkPredefProc("PROCV", PD_PROCV, 1, t1, z1); o.typ := typeProc0; InsertObj(o);
   t1[0] := typeProc0;
@@ -1634,7 +1648,7 @@ END ParseDesignator;
 
 (* ---------- expressions ---------- *)
 PROCEDURE IsIntLike(t: Type): BOOLEAN;
-BEGIN RETURN (t = typeInt) OR (t = typeLongint) END IsIntLike;
+BEGIN RETURN (t = typeInt) OR (t = typeLongint) OR ((t # NIL) & (t.kind = TK_BYTE)) END IsIntLike;
 
 PROCEDURE EmitI2FTop(t: Type);
 BEGIN IF t = typeInt THEN Emit(OP_I2F) END END EmitI2FTop;
@@ -1670,6 +1684,7 @@ PROCEDURE ParseExpression(): Type;
 VAR t, t2, rt, rec: Type; op: INTEGER; m, ix: INTEGER;
 BEGIN
   t := ParseSimpleExpr();
+  IF (t # NIL) & (t.kind = TK_BYTE) THEN t := typeInt END; (* BYTE as INTEGER in expressions *)
   IF (OCS.sym = S_EQ) OR (OCS.sym = S_NEQ) OR (OCS.sym = S_LT) OR
      (OCS.sym = S_LE) OR (OCS.sym = S_GT) OR (OCS.sym = S_GE) OR
      (OCS.sym = S_IN) OR (OCS.sym = S_IS) THEN
@@ -1683,6 +1698,7 @@ BEGIN
       RETURN typeBool
     END;
     t2 := ParseSimpleExpr();
+    IF (t2 # NIL) & (t2.kind = TK_BYTE) THEN t2 := typeInt END;
     IF (op # S_IN) & ~(((IsIntLike(t) & IsIntLike(t2)) OR ((t = typeReal) & (t2 = typeReal)) OR
           ((t = typeReal) & (t2 = typeInt)) OR ((t = typeInt) & (t2 = typeReal)) OR
           ((t = typeChar) & (t2 = typeChar)) OR
@@ -1705,6 +1721,7 @@ BEGIN
   IF OCS.sym = S_PLUS THEN OCS.Next
   ELSIF OCS.sym = S_MINUS THEN neg := TRUE; OCS.Next END;
   t := ParseTerm();
+  IF (t # NIL) & (t.kind = TK_BYTE) THEN t := typeInt END;
   IF neg THEN
     IF t = typeInt THEN Emit(OP_INEG)
     ELSIF t = typeLongint THEN Emit(OP_LNEG)
@@ -1714,6 +1731,7 @@ BEGIN
   WHILE (OCS.sym = S_PLUS) OR (OCS.sym = S_MINUS) OR (OCS.sym = S_OR) DO
     op := OCS.sym; OCS.Next;
     t2 := ParseTerm();
+    IF (t2 # NIL) & (t2.kind = TK_BYTE) THEN t2 := typeInt END;
     IF op = S_OR THEN
       IF (t # typeBool) OR (t2 # typeBool) THEN Err("OR requires BOOLEAN") END;
       Emit(OP_OR)
@@ -2078,6 +2096,9 @@ BEGIN
         IF p.typ.kind = TK_RECORD THEN ErrN("record value parameters not supported (use VAR) in", nm) END;
         at := ParseExpression();
         IF ~TypeAssignable(p.typ, at) THEN ErrN("argument type mismatch in", nm) END;
+        IF (p.typ.kind = TK_BYTE) & ((at.kind = TK_INT) OR (at.kind = TK_LONGINT) OR (at.kind = TK_BYTE)) THEN
+          EmitByteCheck()
+        END;
         IF (p.typ = typeReal) & (at = typeInt) THEN Emit(OP_I2F) END
       END;
       p := p.nextParam;
@@ -2100,7 +2121,12 @@ VAR m2, m, ix, delta: INTEGER; a: Obj; t, nt, et: Type;
     n, by: LONGINT; btemp: INTEGER; L, jz, back: INTEGER; vo: Obj;
 BEGIN
   CASE o.builtinId OF
-    PD_NEW:
+    PD_PACK, PD_UNPK:
+      (* PACK(VAR x: REAL; n: INTEGER) / UNPK(VAR x: REAL; VAR n: INTEGER) — Oberon-07 *)
+      IF o.builtinId = PD_PACK THEN n := B_PACK ELSE n := B_UNPK END;
+      ParseArgsList(o.params, o.name);
+      Emit(OP_CALL); EmitU32Raw(255); EmitU32Raw(n); EmitU32Raw(0)
+  | PD_NEW:
       Expect(S_LPAREN);
       a := ReadFirstIdent(m2);
       t := ParseDesignator(M_ADDR, a, m2);
@@ -2256,6 +2282,9 @@ BEGIN
       rt := ParseExpression();
       IF ~TypeAssignable(lt, rt) THEN Err("assignment type mismatch") END;
       IF (lt = typeReal) & (rt = typeInt) THEN Emit(OP_I2F) END;
+      IF (lt.kind = TK_BYTE) & ((rt.kind = TK_INT) OR (rt.kind = TK_LONGINT) OR (rt.kind = TK_BYTE)) THEN
+        EmitByteCheck()
+      END;
       Emit(OP_STORE_AT)
     END;
     RETURN
@@ -2596,7 +2625,10 @@ BEGIN
       ELSE
         t := ParseExpression();
         IF ~TypeAssignable(curProc.result, t) THEN Err("RETURN type mismatch") END;
-        IF (curProc.result = typeReal) & (t = typeInt) THEN Emit(OP_I2F) END
+        IF (curProc.result = typeReal) & (t = typeInt) THEN Emit(OP_I2F) END;
+        IF (curProc.result.kind = TK_BYTE) & ((t.kind = TK_INT) OR (t.kind = TK_LONGINT) OR (t.kind = TK_BYTE)) THEN
+          EmitByteCheck()
+        END
       END
     ELSIF (OCS.sym # S_SEMI) & ~IsEndSym() THEN
       Err("RETURN takes no expression in a plain procedure")
@@ -2703,6 +2735,7 @@ BEGIN
     | TK_SET: t := typeSet
     | TK_NIL: t := typeNil
     | TK_LONGINT: t := typeLongint
+    | TK_BYTE: t := typeByte
     ELSE t := NewType(k)
     END;
     NEW(t.name); dummyR := RStr(f); CopyStr(dummyR^, t.name^);
