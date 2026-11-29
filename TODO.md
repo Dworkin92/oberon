@@ -2,7 +2,7 @@
 
 > ⭐ Après un compactage ou une nouvelle session, repartir de [`docs/REPRISE.md`](docs/REPRISE.md).
 
-État au 28/11/2026 (nuit) : étapes 0–5 faites + tout le groupe A (types procéduraux, closures, threaded code, records en ligne) + conformité Oberon-07 (WHILE...ELSIF, CASE de type, CAP, FORWARD) + FFI/DLL + `lib/Sqlite.Mod` + **OCS.Mod (lexer) + OC.Mod (compilateur complet en Oberon, .obc byte-identique, auto-compilation point fixe)**, **181/181 tests** (30 exemples × 5 phases : `obvm` C, natif `ob2c`+gcc, natif `ob2c --embed`
+État au 29/11/2026 : étapes 0–5 faites + tout le groupe A (types procéduraux, closures, threaded code, records en ligne) + conformité Oberon-07 (WHILE...ELSIF, CASE de type, CAP, FORWARD) + FFI/DLL + `lib/Sqlite.Mod` + **OCS.Mod (lexer) + OC.Mod (compilateur complet en Oberon, .obc byte-identique, auto-compilation point fixe)**, **181/181 tests** (30 exemples × 5 phases : `obvm` C, natif `ob2c`+gcc, natif `ob2c --embed`
 autonome, `VM.Mod` sur obvm, `VM.Mod` natif, + phases PASS-OC). Voir
 [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md) pour la vision d'ensemble. **Groupes A ✅ et B ✅ terminés — prochain : groupe C (backend C dans OC.Mod).**
 

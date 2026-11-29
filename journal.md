@@ -140,3 +140,9 @@
   - `rt.c:vmInit` : tas initial 4096 → **1M cellules (8 Mo) par défaut**, plancher réglable via **`OBERON_HEAP`** (en cellules, min 4096) ; le tas continue de croître dynamiquement (realloc ×2) au-delà.
   - `selfhost/VM.Mod` : `HEAPSIZE` 1M → **4M cellules (32 Mo)** (tas fixe, alloué comme tableau global).
   - vérifié : `Heavy.Mod` (NEW d'un tableau de 3M LONGINT = 24 Mo + stress 200k NEW/DISPOSE) OK sur obvm ; `HeavyVM.Mod` (3M cellules — impossible avant sous VM.Mod) OK via VM.Mod. Note perf : chaque NEW remet à zéro le bloc (600G écritures sur le stress 200k×3M → ~5 min) — sémantique conservée.
+- **29/11 — tas : défaut modeste + configuration (env / fichier prop)** (correction demandée par jml : un gros tas en dur ralentit le démarrage de la VM) :
+  - `rt.c:vmInit` : tas initial **8192 cellules (64 Ko) par défaut** (avant : 4096, puis 1M) ; croissance dynamique ×2 toujours en place au-delà.
+  - configuration du plancher, par priorité : **`OBERON_HEAP`** (env, cellules, suffixes K/M/G) > **`oberon.prop`** (clé `heap=...`, format Java properties : `key=value`, `#` commentaires ; cherché dans le CWD puis `$OBERON_HOME/oberon.prop`) > défaut 8192. Min 1024.
+  - `module.c` : nouveau `obPropLong(key, dflt)` + `obParseSize()` (suffixes K/M/G).
+  - `selfhost/VM.Mod` : `HEAPSIZE` ramené à **1M cellules (8 Mo)** (tableau fixe, compile-time ; 4M était trop lourd à chaque démarrage). Pour un tas VM.Mod dynamique il faudrait `NEW(p, n)` — candidat futur.
+  - vérifié : défaut 8192 + croissance (Small 100k ok) ; `oberon.prop` heap=300000 dans CWD ok ; prop dans $OBERON_HOME ok ; `OBERON_HEAP=2M` ok et prioritaire sur le prop.

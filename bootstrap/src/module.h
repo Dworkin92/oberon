@@ -37,6 +37,8 @@ typedef struct LoadedModule {
 void writeModule(Module *m, FILE *f);
 LoadedModule *loadModuleFile(const char *path);
 LoadedModule *loadModuleMem(const unsigned char *data, size_t len); /* same, from memory (embedded .obc) */
+long obPropLong(const char *key, long dflt); /* oberon.prop (CWD, then $OBERON_HOME/oberon.prop), key=value, K/M/G suffixes */
+long obParseSize(const char *s); /* number with optional K/M/G suffix */
 /* Search a compiled module `name` starting from dir `dir`:
    dir/name.obc, then dir/../lib/name.obc, then dir/../../lib/name.obc.
    On success writes the found path into out and returns 1, else returns 0. */

@@ -432,14 +432,14 @@ static VMMod *loadMod(VM *vm, const char *name, const char *dir, int *tc) {
 static VM *vmInit(void) {
   initBasicTypes();
   VM *vm = calloc(1, sizeof(VM));
-  /* initial heap: OBERON_HEAP env var (in cells), default 1M cells (8 MB);
-     the heap grows dynamically (x2) beyond that, so this is just the floor */
-  long heap0 = 1L << 20;
+  /* initial heap (floor only — the heap grows dynamically x2 beyond it):
+     default 8192 cells (64 KB); configurable via oberon.prop key "heap"
+     (CWD, then $OBERON_HOME) and overridden by the OBERON_HEAP env var
+     (cells, K/M/G suffixes ok) */
+  long heap0 = obPropLong("heap", 8192);
   const char *e = getenv("OBERON_HEAP");
-  if (e && e[0]) {
-    long v = atol(e);
-    if (v >= 4096) heap0 = v;
-  }
+  if (e && e[0]) heap0 = obParseSize(e);
+  if (heap0 < 1024) heap0 = 1024;
   vm->heapCap = heap0;
   vm->heap = calloc(vm->heapCap, sizeof(Cell));
   vm->heapUsed = 1; /* cell 0 reserved: ref 0 == NIL */

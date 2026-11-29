@@ -106,9 +106,13 @@ cd bootstrap && ./build.sh         # ou: make (dans bootstrap/)
   `M.obc` puis `M.Mod` (compilé à la volée) ; à l'exécution (`obvm`, natif, VM.Mod)
   seulement `M.obc`.
 - **`OBERON_HEAP`** : taille **initiale** du tas de la VM C / des binaires natifs,
-  en cellules de 8 octets (défaut : 1 048 576 = 8 Mo, minimum 4096). Le tas croît
-  ensuite automatiquement (×2) autant que nécessaire — `OBERON_HEAP` ne sert que de
-  plancher. Le tas de VM.Mod (VM écrite en Oberon) est fixe : 4 194 304 cellules (32 Mo).
+  en cellules de 8 octets, suffixes `K`/`M`/`G` acceptés (défaut : 8192 = 64 Ko,
+  minimum 1024). Le tas croît ensuite automatiquement (×2) autant que nécessaire,
+  donc cette valeur n'est qu'un plancher de démarrage rapide. Priorité :
+  `OBERON_HEAP` > fichier **`oberon.prop`** (clé `heap=...`, cherché dans le
+  répertoire courant puis dans `$OBERON_HOME`) > défaut 8192.
+  Ex. `oberon.prop` : `# config\nheap=64M`. Le tas de VM.Mod (VM écrite en Oberon)
+  est un tableau fixe compilé dans VM.Mod : `HEAPSIZE` = 1 048 576 cellules (8 Mo).
 
 FFI : les DLL externes (ex. `sqlite3.dll`) sont chargées **à l'exécution** via
 `SYSTEM.LOADLIB` — aucun link statique. Côté natif, ajouter simplement

@@ -86,6 +86,53 @@ int obSearchDirs(const char *fromDir, char dirs[][600], int maxDirs) {
   return n;
 }
 
+/* ---------- properties file (Java-style *.prop) ----------
+ * obPropLong(key, dflt): read key=value from "oberon.prop" in the CWD first,
+ * then "$OBERON_HOME/oberon.prop". Lines: key=value, '#' comments, blank lines
+ * ignored, whitespace trimmed. Values accept K/M/G suffixes (x1024). */
+long obParseSize(const char *s) { /* number with optional K/M/G suffix */
+  while (*s == ' ' || *s == '\t') s++;
+  char *end = NULL;
+  long v = strtol(s, &end, 10);
+  if (end && end != s) {
+    while (*end == ' ' || *end == '\t') end++;
+    if (*end == 'K' || *end == 'k') v *= 1024L;
+    else if (*end == 'M' || *end == 'm') v *= 1024L * 1024L;
+    else if (*end == 'G' || *end == 'g') v *= 1024L * 1024L * 1024L;
+  }
+  return v;
+}
+
+long obPropLong(const char *key, long dflt) {
+  char path[700], home[600];
+  const char *cands[2];
+  cands[0] = "oberon.prop";
+  obOberonHome(home, sizeof home);
+  snprintf(path, sizeof path, "%s/oberon.prop", home);
+  cands[1] = path;
+  size_t klen = strlen(key);
+  for (int c = 0; c < 2; c++) {
+    FILE *f = fopen(cands[c], "r");
+    if (!f) continue;
+    char line[512];
+    long val = dflt;
+    while (fgets(line, sizeof line, f)) {
+      char *s = line;
+      while (*s == ' ' || *s == '\t') s++;
+      if (*s == '#' || *s == '!' || *s == '\n' || *s == '\r' || *s == 0) continue;
+      if (strncmp(s, key, klen) != 0 || (s[klen] != '=' && s[klen] != ':')) continue;
+      s += klen + 1;
+      char *e = s + strlen(s);
+      while (e > s && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
+      val = obParseSize(s);
+      break;
+    }
+    fclose(f);
+    return val;
+  }
+  return dflt;
+}
+
 /* ---------- write ---------- */
 
 void wU8(FILE *f, int v) { fputc(v & 0xFF, f); }
