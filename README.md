@@ -10,6 +10,10 @@ virtuelle** (`obvm`).
 > 🗺️ **Feuille de route d'auto-hébergement** (module `SYSTEM`, dispatch rapide
 > par computed goto / variables procédurales, superinstructions, VM puis
 > compilateur écrits en Oberon) : [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md)
+>
+> 🔌 **FFI — appeler des librairies C depuis Oberon** (`SYSTEM.LOADLIB`/`SYMBOL`/`CALLC`/
+> `CALLCA`/`MALLOC`/`CSTR`..., binding SQLite en pur Oberon, limitations, portabilité
+> OS/processeur) : [`docs/FFI.md`](docs/FFI.md)
 
 ## Arborescence
 
@@ -21,6 +25,7 @@ virtuelle** (`obvm`).
      REPRISE.md             ⭐ point d'entrée rapide après compactage / nouvelle session
      LANGAGE.md             référence du dialecte Oberon supporté
      AUTOHEBERGEMENT.md     feuille de route : VM/compilateur auto-hébergés en Oberon
+     FFI.md                 accès aux librairies C (SYSTEM 80–95), exemples, portabilité
    lib/                     bibliothèque de modules réutilisables (MathLib, Strings, ...)
    bootstrap/               stage-0 : la chaîne d'outils 100 % C
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]

@@ -41,6 +41,7 @@ zéro (coût en écritures sur les très gros blocs réutilisés).
 oberon/
   README.md  journal.md  TODO.md          docs de haut niveau
   docs/REPRISE.md (ce fichier)  LANGAGE.md (référence du dialecte)  AUTOHEBERGEMENT.md (vision)
+  docs/FFI.md (accès librairies C depuis Oberon : SYSTEM 80–95, exemples, portabilité)
   lib/            bibliothèque : MathLib.Mod, Strings.Mod (+ .obc recompilés par les tests)
   bootstrap/      stage-0 100 % C : src/ (obc obvm obdis ob2c, runtime rt.[ch] partagé),
                   build.sh, Makefile, examples/ (22 .Mod), tests/run_tests.sh + expected/
