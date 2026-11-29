@@ -68,3 +68,4 @@ core
 # generated build/test output (kept locally, not tracked)
 bootstrap/build/
 bootstrap/tests/out/
+selfhost/*.c
