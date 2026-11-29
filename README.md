@@ -14,6 +14,10 @@ virtuelle** (`obvm`).
 > 🔌 **FFI — appeler des librairies C depuis Oberon** (`SYSTEM.LOADLIB`/`SYMBOL`/`CALLC`/
 > `CALLCA`/`MALLOC`/`CSTR`..., binding SQLite en pur Oberon, limitations, portabilité
 > OS/processeur) : [`docs/FFI.md`](docs/FFI.md)
+>
+> 📦 **Pré-requis, construction, installation dans `OBERON_HOME`, manuel des commandes**
+> (`obc`/`obvm`/`obdis`/`ob2c`/`OC`/`VM`, `OBERON_PATH`, `oberon.prop`) :
+> [`docs/INSTALL.md`](docs/INSTALL.md)
 
 ## Arborescence
 
@@ -26,6 +30,7 @@ virtuelle** (`obvm`).
      LANGAGE.md             référence du dialecte Oberon supporté
      AUTOHEBERGEMENT.md     feuille de route : VM/compilateur auto-hébergés en Oberon
      FFI.md                 accès aux librairies C (SYSTEM 80–95), exemples, portabilité
+     INSTALL.md             pré-requis, build, installation OBERON_HOME, manuel des commandes
    lib/                     bibliothèque de modules réutilisables (MathLib, Strings, ...)
    bootstrap/               stage-0 : la chaîne d'outils 100 % C
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]

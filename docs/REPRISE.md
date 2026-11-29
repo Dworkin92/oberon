@@ -42,6 +42,7 @@ oberon/
   README.md  journal.md  TODO.md          docs de haut niveau
   docs/REPRISE.md (ce fichier)  LANGAGE.md (référence du dialecte)  AUTOHEBERGEMENT.md (vision)
   docs/FFI.md (accès librairies C depuis Oberon : SYSTEM 80–95, exemples, portabilité)
+  docs/INSTALL.md (pré-requis, build.sh, install OBERON_HOME/OBERON_PATH, commandes obc/obvm/obdis/ob2c/OC/VM, oberon.prop)
   lib/            bibliothèque : MathLib.Mod, Strings.Mod (+ .obc recompilés par les tests)
   bootstrap/      stage-0 100 % C : src/ (obc obvm obdis ob2c, runtime rt.[ch] partagé),
                   build.sh, Makefile, examples/ (22 .Mod), tests/run_tests.sh + expected/
