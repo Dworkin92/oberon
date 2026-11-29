@@ -7,6 +7,9 @@ WINROOT=$(echo "$ROOT" | sed 's|^/\([a-zA-Z]\)/|\U\1:/|')
 CC=gcc
 if [ -x "/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe" ]; then CC="/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe"; fi
 export OBERON_HOME="$WINROOT/build"
+export PATH="$ROOT/build/lib:$PATH"   # liboberon.dll found at runtime by native exes
+INC="-Ibuild/include"
+RTLIB="-Lbuild/lib -loberon"
 mkdir -p tests/out/occ
 pass=0; fail=0
 
@@ -15,7 +18,7 @@ run_one() {
   if ! ./build/bin/obvm.exe ../selfhost/OC.obc "examples/$n.Mod" -c -o "tests/out/occ/$n.c" > "tests/out/occ/$n.oc.log" 2>&1; then
     echo "FAIL-OCC $n (OC -c)"; head -3 "tests/out/occ/$n.oc.log"; fail=$((fail+1)); return
   fi
-  if ! $CC -O2 -std=gnu11 -w -Isrc -o "tests/out/occ/$n.occ.exe" "tests/out/occ/$n.c" src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm 2> "tests/out/occ/$n.gcc.log"; then
+  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/occ/$n.occ.exe" "tests/out/occ/$n.c" $RTLIB -lm 2> "tests/out/occ/$n.gcc.log"; then
     echo "FAIL-OCC $n (gcc)"; head -5 "tests/out/occ/$n.gcc.log"; fail=$((fail+1)); return
   fi
   if [ -n "$input" ]; then

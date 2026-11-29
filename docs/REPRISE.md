@@ -53,18 +53,19 @@ oberon/
 ## Commandes essentielles (toutes depuis `bootstrap/`)
 
 ```sh
-./build.sh                          # binaires -> build/bin/ (+ build/lib précompilé, + sqlite3.dll)
-./tests/run_tests.sh                # 116/116 attendu ; « passed: 116  failed: 0 » (lent : lancer en arrière-plan)
+./build.sh                          # build/bin (outils linkés sur liboberon.dll) + build/lib + build/include
+                                     # -> build/lib/liboberon.dll (runtime partagé) ; penser à ajouter
+                                     #    build/lib au PATH pour que les exe trouvent la DLL au run
+./tests/run_tests.sh                # 224/224 attendu ; « passed: 224  failed: 0 » (lent : lancer en arrière-plan)
 build/bin/obc.exe examples/Hello.Mod        # compile (.obc à côté du .Mod ; imports compilés aussi)
 build/bin/obvm.exe examples/Hello.obc       # exécute sur la VM C
 build/bin/obdis.exe examples/Hello.obc      # désassemble
 build/bin/obvm.exe ../selfhost/VM.obc examples/Hello.obc   # exécute via VM.Mod (Oberon) sur obvm
-# natif : build/bin/ob2c.exe examples/Hello.obc -o /tmp/H.c && gcc -O2 -Isrc -o /tmp/h /tmp/H.c \
-#          src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm && /tmp/h examples/Hello.obc
-#          (toujours ajouter src/ffi_glue.c : le runtime C référence les builtins FFI 80–91)
+# natif : build/bin/ob2c.exe examples/Hello.obc -o /tmp/H.c && gcc -O2 -Ibuild/include -o /tmp/h /tmp/H.c \
+#          -Lbuild/lib -loberon -lm && /tmp/h examples/Hello.obc     (runtime = liboberon.dll)
 # natif autonome (--embed : le .obc est embarqué dans le C, plus besoin du fichier) :
-#   build/bin/ob2c.exe examples/Hello.obc --embed -o /tmp/H.c && gcc -O2 -Isrc -o /tmp/h /tmp/H.c \
-#     src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm && /tmp/h   # sans .obc !
+#   build/bin/ob2c.exe examples/Hello.obc --embed -o /tmp/H.c && gcc -O2 -Ibuild/include -o /tmp/h /tmp/H.c \
+#     -Lbuild/lib -loberon -lm && /tmp/h   # sans .obc !
 ```
 
 Recherche des imports (dans obc, obvm, ob2c **et** VM.Mod) — premier trouvé gagne :

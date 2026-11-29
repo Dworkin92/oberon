@@ -35,7 +35,9 @@ virtuelle** (`obvm`).
    bootstrap/               stage-0 : la chaîne d'outils 100 % C
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]
                             + ffi_glue.c (FFI SYSTEM ids 80–89 : LOADLIB/SYMBOL/CALLC/...)
-     build/                 OBERON_HOME local : build/bin (exécutables + DLL) + build/lib (modules)
+     build/                 OBERON_HOME local : build/bin (exécutables + sqlite3.dll),
+                            build/lib (liboberon.dll runtime partagé + modules .Mod/.obc),
+                            build/include (headers publics pour le C généré)
      build.sh, Makefile
      examples/              programmes de démo (.Mod)
      tests/                 run_tests.sh + sorties de référence (VM, C natif, VM.Mod)

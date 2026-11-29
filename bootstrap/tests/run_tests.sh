@@ -8,11 +8,14 @@ BIN=build/bin
 # arbitrary env vars: "/c/..." in OBERON_PATH is not understood by fopen on Windows)
 WINROOT=$(echo "$ROOT" | sed 's|^/\([a-zA-Z]\)/|\U\1:/|')
 export OBERON_HOME="$WINROOT/build"   # exercise the OBERON_HOME/lib search path
+# liboberon.dll lives in build/lib: put it on PATH so every native exe finds it at runtime
+export PATH="$ROOT/build/lib:$PATH"
 mkdir -p tests/expected tests/out
 rm -f ../lib/*.obc   # force recompilation of library modules from lib/*.Mod
-# FFI : les binaires natifs linkent src/ffi_glue.c (LoadLibrary/GetProcAddress/CALLC) ;
-# la DLL sqlite3.dll est chargee a l'execution (chemin absolu de repli dans lib/Sqlite.Mod).
-FFI_O="src/ffi_glue.c"
+# generated C is compiled against the shared runtime library:
+#   -Ibuild/include (headers)  -Lbuild/lib -loberon (liboberon.dll, FFI glue included)
+INC="-Ibuild/include"
+RTLIB="-Lbuild/lib -loberon"
 CC=gcc
 if [ -x "/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe" ]; then CC="/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe"; fi
 pass=0; fail=0
@@ -34,7 +37,7 @@ HAVE_OC=$([ -f ../selfhost/OC.obc ] && echo 1 || echo 0)
 HAVE_VMN=0
 if [ "$HAVE_VM" = 1 ]; then
   if $BIN/ob2c.exe ../selfhost/VM.obc -o tests/out/VM.gen.c 2>/dev/null \
-     && gcc -O2 -std=gnu11 -w -Isrc -o tests/out/vm_native.exe tests/out/VM.gen.c src/rt.c src/ob.c src/model.c src/module.c $FFI_O -lm 2>/dev/null; then
+     && $CC -O2 -std=gnu11 -w $INC -o tests/out/vm_native.exe tests/out/VM.gen.c $RTLIB -lm 2>/dev/null; then
     HAVE_VMN=1
   else
     echo "WARN: native VM.Mod build failed (VMN phase skipped)"
@@ -62,7 +65,7 @@ run_occtest() {
   if ! $BIN/obvm.exe ../selfhost/OC.obc "examples/$name.Mod" -c -o "tests/out/$name.occ.c" 2> "tests/out/$name.occ.log"; then
     echo "FAIL-OCC $name (OC -c)"; head -3 "tests/out/$name.occ.log"; fail=$((fail+1)); return
   fi
-  if ! $CC -O2 -std=gnu11 -w -Isrc -o "tests/out/$name.occ.exe" "tests/out/$name.occ.c" src/rt.c src/ob.c src/model.c src/module.c $FFI_O -lm 2> "tests/out/$name.occ.gcc.log"; then
+  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/$name.occ.exe" "tests/out/$name.occ.c" $RTLIB -lm 2> "tests/out/$name.occ.gcc.log"; then
     echo "FAIL-OCC $name (gcc)"; head -5 "tests/out/$name.occ.gcc.log"; fail=$((fail+1)); return
   fi
   if [ -n "$input" ]; then
@@ -113,7 +116,7 @@ run_ctest() {
   if ! $BIN/ob2c.exe "examples/$name.obc" -o "tests/out/$name.gen.c" 2> "tests/out/$name.ob2c.log"; then
     echo "FAIL-C $name (ob2c)"; cat "tests/out/$name.ob2c.log"; fail=$((fail+1)); return
   fi
-  if ! gcc -O2 -std=gnu11 -w -Isrc -o "tests/out/$name.native.exe" "tests/out/$name.gen.c" src/rt.c src/ob.c src/model.c src/module.c $FFI_O -lm 2> "tests/out/$name.gcc.log"; then
+  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/$name.native.exe" "tests/out/$name.gen.c" $RTLIB -lm 2> "tests/out/$name.gcc.log"; then
     echo "FAIL-C $name (gcc)"; head -5 "tests/out/$name.gcc.log"; fail=$((fail+1)); return
   fi
   if [ -n "$input" ]; then
@@ -157,7 +160,7 @@ run_embedtest() {
   if ! $BIN/ob2c.exe "examples/$name.obc" --embed -o "tests/out/$name.emb.c" 2> "tests/out/$name.emb.ob2c.log"; then
     echo "FAIL-EMBED $name (ob2c --embed)"; cat "tests/out/$name.emb.ob2c.log"; fail=$((fail+1)); return
   fi
-  if ! $CC -O2 -std=gnu11 -w -Isrc -o "tests/out/$name.emb.exe" "tests/out/$name.emb.c" src/rt.c src/ob.c src/model.c src/module.c $FFI_O -lm 2> "tests/out/$name.emb.gcc.log"; then
+  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/$name.emb.exe" "tests/out/$name.emb.c" $RTLIB -lm 2> "tests/out/$name.emb.gcc.log"; then
     echo "FAIL-EMBED $name (gcc)"; head -5 "tests/out/$name.emb.gcc.log"; fail=$((fail+1)); return
   fi
   # run from ROOT (relative file paths of the examples work as in the other phases) ;

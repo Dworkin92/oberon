@@ -163,3 +163,10 @@
   - Porté dans VM.Mod (const, tables, CallBuiltin → SYSTEM.CALLCA) et OC.Mod (const + module SYSTEM).
   - test `tests/out/ffi/FfiArgs.Mod` + `ffitest.dll` (gcc -shared, `sum20` à 20 args) : `CALLC` 8 args → 12345678, `CALLCA` 20 args → 210, identique sur obvm / VM.Mod / OC-obc ; OC byte-identique. (DLL chargée par chemin absolu — LoadLibraryA n'a pas trouvé le chemin relatif.)
   - Portabilité : le chargement dynamique (LoadLibraryA/GetProcAddress) reste Windows-only dans ffi_glue.c — pour macOS/Linux il faudra un #ifdef (dlopen/dlsym, .dylib/.so) ; le reste (bytecode, VM, OC) est déjà portable. Note Mac x64 = ABI SysV (RDI/RSI/…) ≠ Windows (RCX/RDX/…) : géré gratuitement par les prototypes C.
+- **29/11 (nuit) — réorganisation en librairie partagée `liboberon.dll`** :
+  - `build.sh`/`Makefile` : les 8 modules helpers C (`ob lexer model module parser rt vm ffi_glue`) sont compilés une seule fois en `.o` puis linkés en **`build/lib/liboberon.dll`** (`-shared -Wl,--out-implib,liboberon.dll.a -Wl,--export-all-symbols` ; auto-import MinGW pour les globales data cross-TU). Les 4 outils ne compilent plus que leur `main` et linkent `-Lbuild/lib -loberon` (65–80 Ko au lieu de ~1 Mo statique).
+  - **`build/include/`** : tous les `src/*.h` copiés — le C généré par ob2c/OC (`#include "rt.h"`) se compile désormais par `-I$OBERON_HOME/include -L$OBERON_HOME/lib -loberon -lm`, sans les sources.
+  - Au run, Windows trouve la DLL via le **PATH** : `build/lib` y est ajouté (build.sh, run_tests.sh, oc_c_sweep.sh l'exportent ; `setx PATH "%PATH%;%OBERON_HOME%\lib"` pour l'installation finale — documenté dans docs/INSTALL.md).
+  - run_tests.sh + oc_c_sweep.sh : les 5 sites gcc natifs passent à `$INC $RTLIB` (`-Ibuild/include -Lbuild/lib -loberon`), `FFI_O` supprimé.
+  - Vérifié : build propre, smoke test obc/obvm/ob2c+gcc natif OK, **tests 224/224**.
+  - docs : INSTALL.md (layout bin/lib/include, PATH, commandes gcc), REPRISE.md, README mis à jour.

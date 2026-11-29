@@ -1,12 +1,12 @@
 #!/bin/bash
-# Build the Oberon-07 toolchain into build/bin (our local OBERON_HOME) and
-# populate build/lib with the library modules (sources + precompiled .obc).
+# Build the Oberon-07 toolchain into build/ (our local OBERON_HOME):
+#   build/bin/      obc.exe obvm.exe obdis.exe ob2c.exe  (+ sqlite3.dll if present)
+#   build/lib/      liboberon.dll + liboberon.dll.a (import lib) + lib modules (*.Mod + *.obc)
+#   build/include/  public headers (*.h) for compiling ob2c/OC-generated C (-I$OBERON_HOME/include)
+#   build/obj/      intermediate .o files of the shared library
 #
-# Install layout (see docs/LANGAGE.md / journal):
-#   build/bin/  obc.exe obvm.exe obdis.exe ob2c.exe  (+ sqlite3.dll if present)
-#   build/lib/  lib modules (*.Mod + *.obc)
-# OBERON_HOME defaults to the exe dir with a trailing /bin stripped -> build/,
-# so build/lib is found automatically via $OBERON_HOME/lib.
+# The tools link against the shared library (-Lbuild/lib -loberon). At runtime Windows
+# locates liboberon.dll through PATH: add %OBERON_HOME%\lib to PATH (see docs/INSTALL.md).
 cd "$(dirname "$0")" || exit 1
 CC=${CC:-gcc}
 # prefer winlibs 16.2.0 when present (toolchain upgrade 28/11)
@@ -16,22 +16,40 @@ fi
 CFLAGS="-O2 -std=gnu11 -Wall"
 BIN=build/bin
 LIB=build/lib
-mkdir -p "$BIN" "$LIB"
+INC=build/include
+OBJ=build/obj
+mkdir -p "$BIN" "$LIB" "$INC" "$OBJ"
 set -e
-# FFI: src/ffi_glue.c (LoadLibrary/GetProcAddress + CALLC + GETENV/EXEPATH) is linked
-# into obvm.exe and the native ob2c binaries; DLLs (e.g. sqlite3.dll) are loaded at
-# runtime via SYSTEM.LOADLIB — no static linking of external libraries.
-$CC $CFLAGS -o $BIN/obc.exe   src/obc.c   src/ob.c src/lexer.c src/model.c src/module.c src/parser.c -lm
-$CC $CFLAGS -o $BIN/obvm.exe  src/obvm.c  src/ob.c src/model.c src/module.c src/rt.c src/ffi_glue.c src/vm.c -lm
-$CC $CFLAGS -o $BIN/obdis.exe src/obdis.c src/ob.c src/model.c src/module.c -lm
-$CC $CFLAGS -o $BIN/ob2c.exe   src/ob2c.c   src/ob.c src/model.c src/module.c -lm
-# local install: library modules -> build/lib (copy sources, precompile .obc)
+
+# the DLL must be findable at runtime while we run the freshly built tools below
+export PATH="$(pwd)/$LIB:$PATH"
+
+# 1. shared library: every helper object (FFI glue included) -> liboberon.dll
+HELPERS="ob lexer model module parser rt vm ffi_glue"
+rm -f "$OBJ"/*.o
+for h in $HELPERS; do
+  $CC $CFLAGS -c -o "$OBJ/$h.o" "src/$h.c"
+done
+$CC -shared -o "$LIB/liboberon.dll" "$OBJ"/*.o \
+    -Wl,--out-implib,"$LIB/liboberon.dll.a" -Wl,--export-all-symbols -lm
+
+# 2. public headers, for generated C: gcc -I$OBERON_HOME/include ...
+cp src/*.h "$INC/"
+
+# 3. the four tools: only their own main .c, linked against the DLL
+$CC $CFLAGS -o $BIN/obc.exe   src/obc.c   -L"$LIB" -loberon -lm
+$CC $CFLAGS -o $BIN/obvm.exe  src/obvm.c  -L"$LIB" -loberon -lm
+$CC $CFLAGS -o $BIN/obdis.exe src/obdis.c -L"$LIB" -loberon -lm
+$CC $CFLAGS -o $BIN/ob2c.exe  src/ob2c.c  -L"$LIB" -loberon -lm
+
+# 4. library modules -> build/lib (copy sources, precompile .obc with the new obc)
 rm -f $LIB/*.Mod $LIB/*.obc 2>/dev/null
 for m in ../lib/*.Mod; do
   [ -e "$m" ] || continue
-  cp "$m" $LIB/
-  $BIN/obc.exe "$LIB/$(basename "$m")" > /dev/null
+  cp "$m" "$LIB/"
+  "$BIN/obc.exe" "$LIB/$(basename "$m")" > /dev/null
 done
 # sqlite3.dll next to the executables so SYSTEM.LOADLIB("sqlite3.dll") finds it
-if [ -f /c/Local/Tools/sqlite3/sqlite3.dll ]; then cp /c/Local/Tools/sqlite3/sqlite3.dll $BIN/; fi
-echo "built: $BIN/{obc,obvm,obdis,ob2c}.exe  +  $LIB/ (lib modules)"
+if [ -f /c/Local/Tools/sqlite3/sqlite3.dll ]; then cp /c/Local/Tools/sqlite3/sqlite3.dll "$BIN/"; fi
+echo "built: $BIN/{obc,obvm,obdis,ob2c}.exe + $LIB/liboberon.dll + $INC/*.h + $LIB/ (lib modules)"
+echo "hint: add $LIB to PATH so the exes find liboberon.dll at runtime (docs/INSTALL.md)"

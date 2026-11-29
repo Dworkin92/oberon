@@ -36,12 +36,19 @@ Produit l'**installation locale** (notre `OBERON_HOME` de développement) :
 
 ```
 bootstrap/build/
-  bin/   obc.exe  obvm.exe  obdis.exe  ob2c.exe  [sqlite3.dll]
-  lib/   MathLib.Mod/.obc  Strings.Mod/.obc  Sqlite.Mod/.obc
+  bin/      obc.exe  obvm.exe  obdis.exe  ob2c.exe  [sqlite3.dll]
+  lib/      liboberon.dll  liboberon.dll.a   <- la librairie partagée (tout le runtime C)
+            MathLib.Mod/.obc  Strings.Mod/.obc  Sqlite.Mod/.obc
+  include/  ob.h lexer.h model.h module.h parser.h rt.h vm.h   <- headers publics
+  obj/      .o intermédiaires de la DLL
 ```
 
-`build.sh` compile les 4 outils C, copie les modules de `../lib/` dans `build/lib/`
-et les **pré-compile en `.obc`** avec `obc.exe`.
+`build.sh` compile **une seule fois** tous les modules helpers C (`ob`, `lexer`,
+`model`, `module`, `parser`, `rt`, `vm`, `ffi_glue`) en objets, les link en
+**`liboberon.dll`** (avec sa librairie d'import `liboberon.dll.a`), puis link les
+4 outils contre cette DLL (`-Lbuild/lib -loberon`) : un outil ne recompile plus que
+son propre `main`. Les headers sont copiés dans `build/include/`, les modules de
+`../lib/` dans `build/lib/` et **pré-compilés en `.obc`** avec `obc.exe`.
 
 **Vérifier que tout marche** (environ 8 min, 224 tests) :
 
@@ -62,16 +69,19 @@ Layout cible (identique à `bootstrap/build/`) :
 
 ```
 $OBERON_HOME/
-  bin/    obc.exe obvm.exe obdis.exe ob2c.exe [sqlite3.dll]
-  lib/    MathLib.obc Strings.obc Sqlite.obc ...   (+ les .Mod sources)
+  bin/      obc.exe obvm.exe obdis.exe ob2c.exe [sqlite3.dll]
+  lib/      liboberon.dll  liboberon.dll.a        <- runtime partagé (tous les helpers C)
+            MathLib.obc Strings.obc Sqlite.obc ... (+ les .Mod sources)
+  include/  *.h  (headers publics pour compiler le C généré)
   oberon.prop   (optionnel — voir §5)
 ```
 
 **Copie manuelle** :
 
 ```bash
-cp -r bootstrap/build/bin  C:/Oberon/bin
-cp -r bootstrap/build/lib  C:/Oberon/lib
+cp -r bootstrap/build/bin      C:/Oberon/bin
+cp -r bootstrap/build/lib      C:/Oberon/lib
+cp -r bootstrap/build/include  C:/Oberon/include
 # optionnel, pour SqlDemo :
 cp /c/Local/Tools/sqlite3/sqlite3.dll  C:/Oberon/bin/
 ```
@@ -81,7 +91,12 @@ cp /c/Local/Tools/sqlite3/sqlite3.dll  C:/Oberon/bin/
 ```bat
 setx OBERON_HOME C:\Oberon
 setx OBERON_PATH C:\MesProjetsOberon\lib
+setx PATH "%PATH%;%OBERON_HOME%\lib"
 ```
+
+> ⚠️ `%OBERON_HOME%\lib` **doit figurer dans le `PATH`** : c'est là que le loader
+> Windows trouve `liboberon.dll` au lancement des outils et des exécutables natifs
+> (le répertoire de l'exe `bin/` est exploré en premier, puis le `PATH`).
 
 - **`OBERON_HOME`** : racine de l'installation. Si absent, il est déduit automatiquement
   du chemin de l'exécutable lancé, en retirant le `\bin` final — c'est pourquoi les
@@ -140,12 +155,16 @@ gcc -O2 -std=gnu11 -o Hello.exe Hello.c $OBERON_HOME/... # runtime : voir ci-des
 ob2c Hello.obc --embed -o Hello_emb.c
 ```
 
-Pour compiler le C généré, il faut le runtime partagé (fichiers de `bootstrap/src/`) :
+Pour compiler le C généré, on link contre la **librairie partagée** et les headers
+publics de l'installation :
 
 ```bash
-gcc -O2 -std=gnu11 -w -I<src> -o Hello.exe Hello.c <src>/rt.c <src>/ob.c \
-    <src>/model.c <src>/module.c <src>/ffi_glue.c -lm
+gcc -O2 -std=gnu11 -w -I%OBERON_HOME%\include -o Hello.exe Hello.c -L%OBERON_HOME%\lib -loberon -lm
+# sous bash/MSYS2 :
+gcc -O2 -std=gnu11 -w -I"$OBERON_HOME/include" -o Hello.exe Hello.c -L"$OBERON_HOME/lib" -loberon -lm
 ```
+
+(`-loberon` trouve `liboberon.dll.a` puis `liboberon.dll` ; `-lm` pour les maths du runtime.)
 
 ### `OC` — le compilateur écrit en Oberon (`selfhost/OC.Mod`), exécuté par `obvm`
 
@@ -169,7 +188,7 @@ obvm VM.obc Hello.obc         # exécute Hello.obc sur la VM en Oberon
 ```bash
 obc MonProg.Mod                                   # -> MonProg.obc
 ob2c MonProg.obc --embed -o MonProg.c             # C autonome (obc embarqué)
-gcc -O2 -std=gnu11 -I... -o MonProg.exe MonProg.c rt.c ob.c model.c module.c ffi_glue.c -lm
+gcc -O2 -std=gnu11 -w -I%OBERON_HOME%\include -o MonProg.exe MonProg.c -L%OBERON_HOME%\lib -loberon -lm
 ./MonProg.exe                                     # plus besoin de obvm ni de .obc !
 ```
 
