@@ -32,6 +32,11 @@ Règle d'or : **le code rare et complexe (le compilateur) en Oberon lisible ; le
 
 **Aucun Python, Node ou autre runtime n'est nécessaire** : tout est en C + Oberon.
 
+
+**Note :** Le kit winlibs (https://winlibs.com/) actuellement utilisé pour Oberon est le dernier kit Win64, POSIX + LLVM/CLANG + MinGW-w64 + UCRT (Universal C RunTime, remplaçe MSVCRT dans les binairesi Windows modernes) :
+https://github.com/brechtsanders/winlibs_mingw/releases/download/16.2.0posix-23.1.3-14.0.0-ucrt-r3/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r3.zip
+
+
 Configuration requise : Windows 64 bits. (Le code C est portable POSIX — le portage
 macOS/Linux ne concerne que le chargement de DLL dans `ffi_glue.c`, voir
 [`FFI.md`](FFI.md) §5.)
