@@ -170,3 +170,7 @@
   - run_tests.sh + oc_c_sweep.sh : les 5 sites gcc natifs passent à `$INC $RTLIB` (`-Ibuild/include -Lbuild/lib -loberon`), `FFI_O` supprimé.
   - Vérifié : build propre, smoke test obc/obvm/ob2c+gcc natif OK, **tests 224/224**.
   - docs : INSTALL.md (layout bin/lib/include, PATH, commandes gcc), REPRISE.md, README mis à jour.
+- **29/11 (nuit) — sqlite3.dll déplacée dans OBERON_HOME/lib** :
+  - build.sh/Makefile copient désormais `C:\Local\Tools\sqlite3\sqlite3.dll` dans `build/lib/` (et plus dans `build/bin/`) : comme `lib/` est obligatoirement sur le PATH (pour liboberon.dll), `LoadLibraryA("sqlite3.dll")` la trouve là aussi — plus de DLL externe dans `bin/`.
+  - Vérifié : SqlDemo tourne avec la DLL uniquement dans build/lib (trouvée via PATH), tests **224/224** (SqlDemo PASS dans les 6 phases).
+  - docs INSTALL.md / README mises à jour.

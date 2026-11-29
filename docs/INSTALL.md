@@ -14,7 +14,7 @@
 | **gcc** (chaîne winlibs MinGW-w64) | compile la chaîne stage-0 en C | `C:\Local\Tools\mingw64-16.2.0\bin\gcc.exe` (détecté automatiquement par `build.sh` ; sinon tout gcc ≥ C11 dans le `PATH`, ou `CC=/chemin/gcc ./build.sh`) |
 | **bash** (Git Bash / MSYS2) | lance `build.sh` et `tests/run_tests.sh` | installé avec Git for Windows |
 | **make** *(optionnel)* | `make` dans `bootstrap/` fait la même chose que `build.sh` | `mingw32-make` ou make de MSYS2 |
-| **sqlite3.dll** *(optionnel)* | uniquement pour l'exemple FFI `SqlDemo.Mod` (chargée à l'exécution, jamais linkée statiquement) | `C:\Local\Tools\sqlite3\sqlite3.dll` (build.sh la copie à côté des `.exe` s'il la trouve) |
+| **sqlite3.dll** *(optionnel)* | uniquement pour l'exemple FFI `SqlDemo.Mod` (chargée à l'exécution, jamais linkée statiquement) | `C:\Local\Tools\sqlite3\sqlite3.dll` (build.sh la copie dans `build/lib/` s'il la trouve — trouvée via le `PATH`, comme `liboberon.dll`) |
 | clang/LLVM *(optionnel)* | `CC=clang ./build.sh` fonctionne aussi (winlibs 16.2.0 fournit clang 23) | `C:\Local\Tools\mingw64-16.2.0\bin\clang.exe` |
 
 **Aucun Python, Node ou autre runtime n'est nécessaire** : tout est en C + Oberon.
@@ -36,9 +36,9 @@ Produit l'**installation locale** (notre `OBERON_HOME` de développement) :
 
 ```
 bootstrap/build/
-  bin/      obc.exe  obvm.exe  obdis.exe  ob2c.exe  [sqlite3.dll]
+  bin/      obc.exe  obvm.exe  obdis.exe  ob2c.exe
   lib/      liboberon.dll  liboberon.dll.a   <- la librairie partagée (tout le runtime C)
-            MathLib.Mod/.obc  Strings.Mod/.obc  Sqlite.Mod/.obc
+            [sqlite3.dll]  MathLib.Mod/.obc  Strings.Mod/.obc  Sqlite.Mod/.obc
   include/  ob.h lexer.h model.h module.h parser.h rt.h vm.h   <- headers publics
   obj/      .o intermédiaires de la DLL
 ```
@@ -69,9 +69,9 @@ Layout cible (identique à `bootstrap/build/`) :
 
 ```
 $OBERON_HOME/
-  bin/      obc.exe obvm.exe obdis.exe ob2c.exe [sqlite3.dll]
+  bin/      obc.exe obvm.exe obdis.exe ob2c.exe
   lib/      liboberon.dll  liboberon.dll.a        <- runtime partagé (tous les helpers C)
-            MathLib.obc Strings.obc Sqlite.obc ... (+ les .Mod sources)
+            [sqlite3.dll]  MathLib.obc Strings.obc Sqlite.obc ... (+ les .Mod sources)
   include/  *.h  (headers publics pour compiler le C généré)
   oberon.prop   (optionnel — voir §5)
 ```
@@ -82,8 +82,8 @@ $OBERON_HOME/
 cp -r bootstrap/build/bin      C:/Oberon/bin
 cp -r bootstrap/build/lib      C:/Oberon/lib
 cp -r bootstrap/build/include  C:/Oberon/include
-# optionnel, pour SqlDemo :
-cp /c/Local/Tools/sqlite3/sqlite3.dll  C:/Oberon/bin/
+# optionnel, pour SqlDemo : la DLL ira dans lib/ (trouvée via le PATH)
+cp /c/Local/Tools/sqlite3/sqlite3.dll  C:/Oberon/lib/
 ```
 
 **Variables d'environnement** (Windows : `;` comme séparateur, `:` sous Linux) :

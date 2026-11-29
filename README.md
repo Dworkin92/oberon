@@ -35,8 +35,8 @@ virtuelle** (`obvm`).
    bootstrap/               stage-0 : la chaîne d'outils 100 % C
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]
                             + ffi_glue.c (FFI SYSTEM ids 80–89 : LOADLIB/SYMBOL/CALLC/...)
-     build/                 OBERON_HOME local : build/bin (exécutables + sqlite3.dll),
-                            build/lib (liboberon.dll runtime partagé + modules .Mod/.obc),
+     build/                 OBERON_HOME local : build/bin (exécutables),
+                            build/lib (liboberon.dll runtime partagé + [sqlite3.dll] + modules .Mod/.obc),
                             build/include (headers publics pour le C généré)
      build.sh, Makefile
      examples/              programmes de démo (.Mod)
@@ -99,9 +99,10 @@ Benchmark `bootstrap/examples/Bench.Mod` (boucle arithmétique 20M itérations, 
 
 ```sh
 cd bootstrap && ./build.sh         # ou: make (dans bootstrap/)
-# -> binaires dans build/bin/ (obc obvm obdis ob2c, + sqlite3.dll si présent dans
-#    C:\Local\Tools\sqlite3) et lib précompilée dans build/lib/ : c'est notre
-#    OBERON_HOME local.  Installation finale visée : seulement $OBERON_HOME/bin + $OBERON_HOME/lib.
+# -> binaires dans build/bin/ (obc obvm obdis ob2c) et dans build/lib/ : liboberon.dll
+#    (runtime partage, sur le PATH), lib precompilee, + sqlite3.dll si presente dans
+#    C:\Local\Tools\sqlite3.  build/ = notre OBERON_HOME local ; installation
+#    finale visee : $OBERON_HOME/bin + $OBERON_HOME/lib + $OBERON_HOME/include.
 ./bootstrap/tests/run_tests.sh     # depuis la racine : compile et exécute tous les exemples (VM + C natif + VM.Mod)
 ```
 

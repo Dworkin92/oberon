@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the Oberon-07 toolchain into build/ (our local OBERON_HOME):
-#   build/bin/      obc.exe obvm.exe obdis.exe ob2c.exe  (+ sqlite3.dll if present)
-#   build/lib/      liboberon.dll + liboberon.dll.a (import lib) + lib modules (*.Mod + *.obc)
+#   build/bin/      obc.exe obvm.exe obdis.exe ob2c.exe
+#   build/lib/      liboberon.dll + liboberon.dll.a (import lib) + [sqlite3.dll] + lib modules (*.Mod + *.obc)
 #   build/include/  public headers (*.h) for compiling ob2c/OC-generated C (-I$OBERON_HOME/include)
 #   build/obj/      intermediate .o files of the shared library
 #
@@ -49,7 +49,8 @@ for m in ../lib/*.Mod; do
   cp "$m" "$LIB/"
   "$BIN/obc.exe" "$LIB/$(basename "$m")" > /dev/null
 done
-# sqlite3.dll next to the executables so SYSTEM.LOADLIB("sqlite3.dll") finds it
-if [ -f /c/Local/Tools/sqlite3/sqlite3.dll ]; then cp /c/Local/Tools/sqlite3/sqlite3.dll "$BIN/"; fi
+# sqlite3.dll into build/lib (which is on PATH, like liboberon.dll):
+# SYSTEM.LOADLIB("sqlite3.dll") finds it there at runtime
+if [ -f /c/Local/Tools/sqlite3/sqlite3.dll ]; then cp /c/Local/Tools/sqlite3/sqlite3.dll "$LIB/"; fi
 echo "built: $BIN/{obc,obvm,obdis,ob2c}.exe + $LIB/liboberon.dll + $INC/*.h + $LIB/ (lib modules)"
 echo "hint: add $LIB to PATH so the exes find liboberon.dll at runtime (docs/INSTALL.md)"

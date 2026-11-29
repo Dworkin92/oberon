@@ -42,7 +42,7 @@ $(BIN)/ob2c.exe: src/ob2c.c $(LIB)/liboberon.dll | $(BIN)
 install-lib: $(BIN)/obc.exe $(INC_H)
 	rm -f $(LIB)/*.Mod $(LIB)/*.obc 2>/dev/null
 	for m in ../lib/*.Mod; do cp "$$m" $(LIB)/ && PATH="$(CURDIR)/$(LIB):$$PATH" $(BIN)/obc.exe $(LIB)/$$(basename $$m) > /dev/null; done
-	-[ -f /c/Local/Tools/sqlite3/sqlite3.dll ] && cp /c/Local/Tools/sqlite3/sqlite3.dll $(BIN)/
+	-[ -f /c/Local/Tools/sqlite3/sqlite3.dll ] && cp /c/Local/Tools/sqlite3/sqlite3.dll $(LIB)/
 
 clean:
 	rm -rf $(BIN) $(LIB) $(INC) $(OBJ) examples/*.obc ../lib/*.obc ../selfhost/*.obc
