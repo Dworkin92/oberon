@@ -31,6 +31,9 @@ a été refactorisé sur curseur mémoire (`Rd` + `loadModuleMem` dans module.c)
 peek de la section consts ne consomme PAS d'octet (pas de `pos++`) ; dans `OBERON_PATH`
 les chemins doivent être au format **Windows** (`C:/...`) pour les exes natifs — MSYS ne
 traduit pas les variables d'env arbitraires (run_tests.sh calcule `WINROOT`).
+**Tas** : runtime C = 1M cellules initial (8 Mo, plancher `OBERON_HEAP` en cellules) +
+croissance dynamique ×2 ; VM.Mod = `HEAPSIZE` fixe 4M cellules (32 Mo). Chaque NEW
+remet le bloc à zéro (coût en écritures sur les très gros blocs réutilisés).
 
 ```
 oberon/

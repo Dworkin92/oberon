@@ -136,3 +136,7 @@
   - `ob2c -e|--embed` : embarque le `.obc` principal en `static const unsigned char obc_embed[]`, `main` généré appelle `vmLoadMem(obc_embed, sizeof obc_embed, ".")` et `vmSetArgs(argc-1, argv+1)` → **l'exe tourne sans le .obc** ; imports via `OBERON_PATH`/`$OBERON_HOME/lib`.
   - vérifié à la main : Hello embarqué tourne depuis un répertoire sans le .obc ; UseMath embarqué trouve MathLib via OBERON_HOME/lib. Bug attrapé : le peek de la section consts (`cbyte`) consommait un octet de trop (`r.pos++` en trop vs l'ancien `ungetc`) → « truncated .obc » ; corrigé.
   - `tests/run_tests.sh` : nouvelle phase **PASS-EMBED** (ob2c --embed + gcc + run depuis un répertoire scratch SANS le .obc, OBERON_PATH=examples;selfhost;lib) pour chaque exemple.
+- **28/11 (nuit) — tas élargi pour les gros programmes** :
+  - `rt.c:vmInit` : tas initial 4096 → **1M cellules (8 Mo) par défaut**, plancher réglable via **`OBERON_HEAP`** (en cellules, min 4096) ; le tas continue de croître dynamiquement (realloc ×2) au-delà.
+  - `selfhost/VM.Mod` : `HEAPSIZE` 1M → **4M cellules (32 Mo)** (tas fixe, alloué comme tableau global).
+  - vérifié : `Heavy.Mod` (NEW d'un tableau de 3M LONGINT = 24 Mo + stress 200k NEW/DISPOSE) OK sur obvm ; `HeavyVM.Mod` (3M cellules — impossible avant sous VM.Mod) OK via VM.Mod. Note perf : chaque NEW remet à zéro le bloc (600G écritures sur le stress 200k×3M → ~5 min) — sémantique conservée.
