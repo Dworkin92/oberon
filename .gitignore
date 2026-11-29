@@ -57,9 +57,14 @@ dkms.conf
 # oberon file
 *.obc
 *.log
+*.err
 
 # backup files
 *.swp
 *.bak
 *~
 core
+
+# generated build/test output (kept locally, not tracked)
+bootstrap/build/
+bootstrap/tests/out/

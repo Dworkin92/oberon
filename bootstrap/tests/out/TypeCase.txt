@@ -1,3 +1,0 @@
-circle r=3
-rect 4x5
-shape

@@ -1,2 +1,0 @@
-aabbbc
-sum=355
