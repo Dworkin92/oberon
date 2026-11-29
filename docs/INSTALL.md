@@ -7,6 +7,19 @@
 
 ---
 
+## 0. Quelle chaîne utiliser ? (recommandation)
+
+| Besoin | Chaîne conseillée |
+|---|---|
+| **Binaire performant à livrer** | `OC -c` (ou `ob2c --embed`) + gcc → exécutable natif autonome. Mesuré sur `Bench` (20M itérations) : ~0,4–0,6 s natif, vs 2,6 s sur `obvm`, 93 s sur `VM.Mod` natif |
+| **Développement / test rapide** | `obc MonProg.Mod` puis `obvm MonProg.obc` |
+| **Désassembler / inspecter le bytecode** | `obdis MonProg.obc` |
+| **Vérifier la sémantique** (CI) | `tests/run_tests.sh` — les phases `PASS-VM`/`PASS-VMN` font tourner chaque exemple sur la VM écrite en Oberon (oracle indépendant d'`obvm` et d'`ob2c`) |
+| **Faire évoluer le langage** | modifier `selfhost/OC.Mod` : c'est la **source de vérité** du dialecte ; le parser C du stage-0 (`bootstrap/src/parser.c`) reste figé. `OC.Mod` émet du `.obc` byte-identique au stage-0 **et** du C directement (`-c`), avec point fixe vérifié (OC.Mod se recompile en C identique) |
+| **Exécuter sans gcc disponible** | `obvm` (la VM C suffit) — `VM.Mod` (VM en Oberon) sert surtout d'oracle de test et de preuve d'auto-hébergement |
+
+Règle d'or : **le code rare et complexe (le compilateur) en Oberon lisible ; le code livré et exécuté souvent en natif via `ob2c`/`OC -c` + gcc.**
+
 ## 1. Pré-requis
 
 | Outil | Rôle | Où le trouver |

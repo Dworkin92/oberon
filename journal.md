@@ -179,3 +179,4 @@
   - Boucle `Run` : on ne resynchronise cur/cofs/pc depuis la frame que quand fp a changé (call/ret) — CALL/CALLP sauvent eux-mêmes fpc[fp-1] := pc ; plus d'écriture `fpc[fp-1] := pc` à chaque instruction.
   - Mesures `Bench` (20M itérations) VM.Mod **natif** : 141124 ms → 118146 (fusion) → **93078 ms** (×1,52) ; obvm C = 2642 ms. Sorties identiques (acc=571428651428562, Queens 92). Suite complète : **225/225**.
   - Pièges : INC(x, expr) exige une constante dans notre dialecte ; offsets des handlers fusionnés = offsets originaux - 1 (pc pointe après le slot handler).
+- **29/11 (soir) — recommandation d'usage documentée** (docs/INSTALL.md §0, lien depuis le README) : binaire performant livré = `ob2c`/`OC -c` (+ `--embed`) + gcc (~0,4–0,6 s sur Bench vs 2,6 s obvm vs 93 s VM.Mod natif) ; dev/test rapide = `obc`+`obvm` ; oracle sémantique = phases PASS-VM/PASS-VMN ; évolution du langage = `selfhost/OC.Mod` (source de vérité, parser C du stage-0 figé).

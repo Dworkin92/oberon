@@ -17,7 +17,8 @@ virtuelle** (`obvm`).
 >
 > 📦 **Pré-requis, construction, installation dans `OBERON_HOME`, manuel des commandes**
 > (`obc`/`obvm`/`obdis`/`ob2c`/`OC`/`VM`, `OBERON_PATH`, `oberon.prop`) :
-> [`docs/INSTALL.md`](docs/INSTALL.md)
+> [`docs/INSTALL.md`](docs/INSTALL.md) — dont la §0 « Quelle chaîne utiliser ? »
+> (recommandation : binaire livré = `ob2c`/`OC -c` + gcc ; compilateur = `OC.Mod` en Oberon)
 
 ## Arborescence
 
