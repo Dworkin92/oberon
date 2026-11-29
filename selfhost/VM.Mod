@@ -38,6 +38,14 @@ CONST
   OP_DISPOSE = 87;
   OP_PROCVAL = 88; OP_CALLP = 89; OP_COUNT = 90;
 
+  (* fused (load-time peephole) handler ids: internal to threaded code, never in .obc;
+     a fused sequence occupies exactly the byte length of the original sequence,
+     so jump targets keep their offsets. Layout: [handler][original bytes i+1..] *)
+  F_LL_BIN = 100; F_LC_BIN = 101; F_STK_L_BIN = 102; F_LL_BIN_ST = 103;
+  F_INC_L = 104; F_MOV_LL = 105; F_GG_BIN = 106; F_GC_BIN = 107;
+  F_STK_G_BIN = 108; F_GG_BIN_GST = 109; F_INC_G = 110; F_MOV_GG = 111;
+  MAXHAND = 128;
+
   TAG_PROC = 3;                       (* top byte of a procedure-value cell *)
   SHIFT56 = 72057594037927936;        (* 2^56 *)
   SHIFT48 = 281474976710656;          (* 2^48 *)
@@ -109,7 +117,9 @@ VAR
 
 (* ---------- errors ---------- *)
 TYPE Handler = PROCEDURE();
-VAR handlers: ARRAY OP_COUNT OF Handler;
+VAR handlers: ARRAY MAXHAND OF Handler;
+VAR tgt: ARRAY CODESIZE OF BOOLEAN;   (* jump-target map of the proc being translated *)
+VAR fuseId, fuseLen, cs: INTEGER;
 VAR op, pc, cur, cofs, oldfp, slot, fi, ld, off, lmod, pidx, steps, base: INTEGER;
     g, st, n, i, tag, hres, ok, to, ref: INTEGER;
     e, cr, jb, cf, nl, capBase, bi, bas, prev, k, j, total: INTEGER;
@@ -268,6 +278,106 @@ BEGIN
   END;
   buf[n] := 0X
 END;
+
+PROCEDURE FB32(o: INTEGER): LONGINT;
+BEGIN RETURN fbuf[o] + fbuf[o+1]*256 + fbuf[o+2]*65536 + fbuf[o+3]*16777216 END;
+
+(* integer binary opcodes that may take part in a fused handler *)
+PROCEDURE IsIntBin(o: INTEGER): BOOLEAN;
+BEGIN RETURN (o = OP_IADD) OR (o = OP_ISUB) OR (o = OP_IMUL) OR (o = OP_IDIV) OR (o = OP_IMOD)
+  OR (o = OP_ILT) OR (o = OP_ILE) OR (o = OP_IGT) OR (o = OP_IGE) OR (o = OP_IEQ) OR (o = OP_INE)
+END IsIntBin;
+
+(* no jump target strictly inside (i, i+len) — target at i itself is fine *)
+PROCEDURE NoTgt(i, len: INTEGER): BOOLEAN;
+VAR j: INTEGER;
+BEGIN j := i+1; WHILE j < i+len DO IF tgt[j] THEN RETURN FALSE END; INC(j) END; RETURN TRUE END;
+
+(* pre-pass: mark jump targets (byte offsets inside the proc) in tgt[0..clen) *)
+PROCEDURE ScanTargets(c, clen: INTEGER);
+VAR q, o2, n2, t2, j2: INTEGER; v2: LONGINT;
+BEGIN
+  FOR j2 := 0 TO clen-1 DO tgt[j2] := FALSE END;
+  q := 0;
+  WHILE q < clen DO
+    o2 := SYSTEM.L2I(fbuf[c+q]);
+    IF (o2 = OP_JMP) OR (o2 = OP_JZ) OR (o2 = OP_JNZ) THEN
+      t2 := SYSTEM.L2I(FB32(c+q+1));
+      IF (t2 >= 0) & (t2 < clen) THEN tgt[t2] := TRUE END;
+      INC(q, 5)
+    ELSIF o2 = OP_JUMPTABLE THEN
+      n2 := SYSTEM.L2I(FB32(c+q+1));
+      t2 := SYSTEM.L2I(FB32(c+q+9));
+      IF (t2 >= 0) & (t2 < clen) THEN tgt[t2] := TRUE END;
+      FOR j2 := 0 TO n2-1 DO
+        t2 := SYSTEM.L2I(FB32(c+q+13+4*j2));
+        IF (t2 >= 0) & (t2 < clen) THEN tgt[t2] := TRUE END
+      END;
+      q := q + 13 + 4*n2
+    ELSE
+      q := q + 1 + OpLen(o2)
+    END
+  END
+END ScanTargets;
+
+(* peephole: if a fused pattern starts at byte i of proc at cs, set fuseId/fuseLen *)
+PROCEDURE TryFuse(c, clen, i: INTEGER);
+VAR o2, o3: INTEGER; u1: LONGINT; m1: INTEGER; o1: LONGINT;
+BEGIN
+  fuseId := -1;
+  IF (i < 0) OR (i >= clen) THEN RETURN END;
+  IF SYSTEM.L2I(fbuf[c+i]) = OP_LOAD_LOCAL THEN
+    IF i + 6 > clen THEN RETURN END;
+    u1 := FB32(c+i+1); o2 := SYSTEM.L2I(fbuf[c+i+5]);
+    IF o2 = OP_LOAD_LOCAL THEN
+      IF i + 11 > clen THEN RETURN END;
+      o3 := SYSTEM.L2I(fbuf[c+i+10]);
+      IF IsIntBin(o3) THEN
+        IF (i + 16 <= clen) & (SYSTEM.L2I(fbuf[c+i+11]) = OP_STORE_LOCAL) & NoTgt(i, 16) THEN
+          fuseId := F_LL_BIN_ST; fuseLen := 16; RETURN END;
+        IF NoTgt(i, 11) THEN fuseId := F_LL_BIN; fuseLen := 11 END
+      END
+    ELSIF o2 = OP_CONST_I THEN
+      IF i + 11 > clen THEN RETURN END;
+      o3 := SYSTEM.L2I(fbuf[c+i+10]);
+      IF o3 = OP_IADD THEN
+        IF (i + 16 <= clen) & (SYSTEM.L2I(fbuf[c+i+11]) = OP_STORE_LOCAL) & (FB32(c+i+12) = u1) & NoTgt(i, 16) THEN
+          fuseId := F_INC_L; fuseLen := 16; RETURN END
+      END;
+      IF IsIntBin(o3) & NoTgt(i, 11) THEN fuseId := F_LC_BIN; fuseLen := 11 END
+    ELSIF o2 = OP_STORE_LOCAL THEN
+      IF (i + 10 <= clen) & NoTgt(i, 10) THEN fuseId := F_MOV_LL; fuseLen := 10 END
+    ELSIF IsIntBin(o2) THEN
+      IF (i + 6 <= clen) & NoTgt(i, 6) THEN fuseId := F_STK_L_BIN; fuseLen := 6 END
+    END
+  ELSIF SYSTEM.L2I(fbuf[c+i]) = OP_LOAD_GLOBAL THEN
+    IF i + 7 > clen THEN RETURN END;
+    m1 := SYSTEM.L2I(fbuf[c+i+1]); o1 := FB32(c+i+2); o2 := SYSTEM.L2I(fbuf[c+i+6]);
+    IF o2 = OP_LOAD_GLOBAL THEN
+      IF i + 13 > clen THEN RETURN END;
+      o3 := SYSTEM.L2I(fbuf[c+i+12]);
+      IF IsIntBin(o3) THEN
+        IF (i + 19 <= clen) & (SYSTEM.L2I(fbuf[c+i+13]) = OP_STORE_GLOBAL) & NoTgt(i, 19) THEN
+          fuseId := F_GG_BIN_GST; fuseLen := 19; RETURN END;
+        IF NoTgt(i, 13) THEN fuseId := F_GG_BIN; fuseLen := 13 END
+      END
+    ELSIF o2 = OP_CONST_I THEN
+      IF i + 12 > clen THEN RETURN END;
+      o3 := SYSTEM.L2I(fbuf[c+i+11]);
+      IF o3 = OP_IADD THEN
+        IF (i + 18 <= clen) & (SYSTEM.L2I(fbuf[c+i+12]) = OP_STORE_GLOBAL) &
+           (SYSTEM.L2I(fbuf[c+i+13]) = m1) & (FB32(c+i+14) = o1) & NoTgt(i, 18) THEN
+          fuseId := F_INC_G; fuseLen := 18; RETURN END
+      END;
+      IF IsIntBin(o3) & NoTgt(i, 12) THEN fuseId := F_GC_BIN; fuseLen := 12 END
+    ELSIF o2 = OP_STORE_GLOBAL THEN
+      IF (i + 12 <= clen) & NoTgt(i, 12) THEN fuseId := F_MOV_GG; fuseLen := 12 END
+    ELSIF IsIntBin(o2) THEN
+      IF (i + 7 <= clen) & NoTgt(i, 7) THEN fuseId := F_STK_G_BIN; fuseLen := 7 END
+    END
+  END
+END TryFuse;
+
 
 PROCEDURE FileAlloc(hf: Files.File): INTEGER;
 VAR i, h: INTEGER;
@@ -574,24 +684,39 @@ BEGIN
     pnparams[gid, k] := npar; pnlocals[gid, k] := nloc;
     IF codeUsed + clen > CODESIZE THEN msgbuf := "code overflow"; Fatal END;
     pcofs[gid, k] := codeUsed; pclen[gid, k] := clen;
-    (* translate bytecode to threaded code: opcode slot -> handler proc value, operands verbatim *)
+    (* translate bytecode to threaded code: opcode slot -> handler proc value, operands verbatim.
+       Peephole fusion: a recognized sequence is replaced by ONE fused handler slot followed by
+       the original bytes (i+1..i+len-1) verbatim — total cells = original length, so jump
+       targets (byte offsets) stay valid. Fused handlers read operands at the original offsets. *)
+    cs := fcur;
+    ScanTargets(cs, clen);
     i := 0;
     WHILE i < clen DO
-      op := SYSTEM.L2I(RU8()); INC(i);
+      op := SYSTEM.L2I(fbuf[cs+i]);
       IF (op < 0) OR (op >= OP_COUNT) THEN msgbuf := "bad opcode"; Fatal END;
-      code[codeUsed] := PROCC(handlers[op]); INC(codeUsed);
-      IF op = OP_JUMPTABLE THEN
-        n := SYSTEM.L2I(RU32()); i := i + 4;
-        (* keep n verbatim as 4 byte-cells (threaded layout = 1 byte per cell) *)
-        code[codeUsed] := n MOD 256; INC(codeUsed);
-        code[codeUsed] := (n DIV 256) MOD 256; INC(codeUsed);
-        code[codeUsed] := (n DIV 65536) MOD 256; INC(codeUsed);
-        code[codeUsed] := (n DIV 16777216) MOD 256; INC(codeUsed);
-        FOR j := 0 TO (n+2)*4-1 DO code[codeUsed] := RU8(); INC(codeUsed); INC(i) END
+      TryFuse(cs, clen, i);
+      IF fuseId >= 0 THEN
+        code[codeUsed] := PROCC(handlers[fuseId]); INC(codeUsed);
+        FOR j := 1 TO fuseLen-1 DO code[codeUsed] := fbuf[cs+i+j]; INC(codeUsed) END;
+        i := i + fuseLen
       ELSE
-        FOR j := 0 TO OpLen(op)-1 DO code[codeUsed] := RU8(); INC(codeUsed); INC(i) END
+        code[codeUsed] := PROCC(handlers[op]); INC(codeUsed);
+        IF op = OP_JUMPTABLE THEN
+          n := SYSTEM.L2I(FB32(cs+i+1));
+          (* keep n verbatim as 4 byte-cells (threaded layout = 1 byte per cell) *)
+          code[codeUsed] := n MOD 256; INC(codeUsed);
+          code[codeUsed] := (n DIV 256) MOD 256; INC(codeUsed);
+          code[codeUsed] := (n DIV 65536) MOD 256; INC(codeUsed);
+          code[codeUsed] := (n DIV 16777216) MOD 256; INC(codeUsed);
+          FOR j := 0 TO (n+2)*4-1 DO code[codeUsed] := fbuf[cs+i+5+j]; INC(codeUsed) END;
+          i := i + 13 + 4*n
+        ELSE
+          FOR j := 0 TO OpLen(op)-1 DO code[codeUsed] := fbuf[cs+i+1+j]; INC(codeUsed) END;
+          i := i + 1 + OpLen(op)
+        END
       END
-    END
+    END;
+    fcur := cs + clen
 
   END;
   (* string pool *)
@@ -1449,6 +1574,127 @@ BEGIN
  (* nothing *)
 END H_OP_NOP;
 
+(* ---------- fused (peephole) handlers ----------
+   Layout in threaded code: [handler][original bytes i+1..i+len-1]; at handler entry pc points
+   at the cell right after the handler = original byte i+1, so original byte i+k is read at
+   cofs+pc+(k-1). Operand offsets below follow that rule. *)
+
+PROCEDURE LocalSlot(u: LONGINT): INTEGER;
+BEGIN
+  ld := SYSTEM.L2I(SYSTEM.LSH(u, -16)); off := SYSTEM.L2I(SYSTEM.BAND(u, 65535));
+  fi := fp-1; WHILE ld > 0 DO fi := fslink[fi]; DEC(ld) END;
+  IF fi < 0 THEN msgbuf := "bad static link"; Fatal END;
+  RETURN fbase[fi] + off
+END LocalSlot;
+
+PROCEDURE GSlot(m: INTEGER; o: LONGINT): INTEGER;
+BEGIN g := map[cur, m]; RETURN gbase[g] + SYSTEM.L2I(o) END GSlot;
+
+(* integer binary op with exactly the semantics of the plain H_OP_* handlers *)
+PROCEDURE IntBin(bop: INTEGER; a, b: LONGINT): LONGINT;
+BEGIN
+  CASE bop OF
+    OP_IADD: RETURN ToI32(a + b)
+  | OP_ISUB: RETURN ToI32(a - b)
+  | OP_IMUL: RETURN ToI32(a * b)
+  | OP_IDIV: IF b = 0 THEN msgbuf := "division by zero"; Fatal END; RETURN a DIV b
+  | OP_IMOD: IF b = 0 THEN msgbuf := "division by zero"; Fatal END; RETURN a MOD b
+  | OP_ILT: IF a < b THEN RETURN 1 ELSE RETURN 0 END
+  | OP_ILE: IF a <= b THEN RETURN 1 ELSE RETURN 0 END
+  | OP_IGT: IF a > b THEN RETURN 1 ELSE RETURN 0 END
+  | OP_IGE: IF a >= b THEN RETURN 1 ELSE RETURN 0 END
+  | OP_IEQ: IF a = b THEN RETURN 1 ELSE RETURN 0 END
+  | OP_INE: IF a # b THEN RETURN 1 ELSE RETURN 0 END
+  ELSE msgbuf := "bad fused binop"; Fatal; RETURN 0
+  END
+END IntBin;
+
+PROCEDURE H_F_LL_BIN();  (* LLOAD u1; LLOAD u2; BINOP — len 11 *)
+BEGIN
+  u := RD32(cofs+pc); a := RD32(cofs+pc+5); op := SYSTEM.L2I(code[cofs+pc+9]); pc := pc+10;
+  rv := stack[LocalSlot(u)]; b := stack[LocalSlot(a)]; Push(IntBin(op, rv, b))
+END H_F_LL_BIN;
+
+PROCEDURE H_F_LC_BIN();  (* LLOAD u; CONST_I c; BINOP — len 11 *)
+BEGIN
+  u := RD32(cofs+pc); a := RD32(cofs+pc+5); op := SYSTEM.L2I(code[cofs+pc+9]); pc := pc+10;
+  rv := stack[LocalSlot(u)]; Push(IntBin(op, rv, ToI32(a)))
+END H_F_LC_BIN;
+
+PROCEDURE H_F_STK_L_BIN();  (* ...; LLOAD u; BINOP — len 6 *)
+BEGIN
+  u := RD32(cofs+pc); op := SYSTEM.L2I(code[cofs+pc+4]); pc := pc+5;
+  b := stack[LocalSlot(u)]; a := Pop(); Push(IntBin(op, a, b))
+END H_F_STK_L_BIN;
+
+PROCEDURE H_F_LL_BIN_ST();  (* LLOAD u1; LLOAD u2; BINOP; STORE_LOCAL u3 — len 16 *)
+BEGIN
+  u := RD32(cofs+pc); a := RD32(cofs+pc+5); op := SYSTEM.L2I(code[cofs+pc+9]); b := RD32(cofs+pc+11); pc := pc+15;
+  rv := stack[LocalSlot(u)]; t := stack[LocalSlot(a)]; stack[LocalSlot(b)] := IntBin(op, rv, t)
+END H_F_LL_BIN_ST;
+
+PROCEDURE H_F_INC_L();  (* LLOAD u; CONST_I c; IADD; STORE_LOCAL u — len 16 *)
+BEGIN
+  u := RD32(cofs+pc); a := RD32(cofs+pc+5); pc := pc+15;
+  slot := LocalSlot(u); stack[slot] := ToI32(stack[slot] + ToI32(a))
+END H_F_INC_L;
+
+PROCEDURE H_F_MOV_LL();  (* LLOAD u1; STORE_LOCAL u2 — len 10 *)
+BEGIN
+  u := RD32(cofs+pc); a := RD32(cofs+pc+5); pc := pc+9;
+  stack[LocalSlot(a)] := stack[LocalSlot(u)]
+END H_F_MOV_LL;
+
+PROCEDURE H_F_GG_BIN();  (* GLOAD m1,o1; GLOAD m2,o2; BINOP — len 13 *)
+VAR m1, m2: INTEGER; o1, o2: LONGINT;
+BEGIN
+  m1 := SYSTEM.L2I(code[cofs+pc]); o1 := RD32(cofs+pc+1);
+  m2 := SYSTEM.L2I(code[cofs+pc+6]); o2 := RD32(cofs+pc+7);
+  op := SYSTEM.L2I(code[cofs+pc+11]); pc := pc+12;
+  rv := globals[GSlot(m1, o1)]; b := globals[GSlot(m2, o2)]; Push(IntBin(op, rv, b))
+END H_F_GG_BIN;
+
+PROCEDURE H_F_GC_BIN();  (* GLOAD m,o; CONST_I c; BINOP — len 12 *)
+VAR m: INTEGER; o, c: LONGINT;
+BEGIN
+  m := SYSTEM.L2I(code[cofs+pc]); o := RD32(cofs+pc+1); c := RD32(cofs+pc+6);
+  op := SYSTEM.L2I(code[cofs+pc+10]); pc := pc+11;
+  rv := globals[GSlot(m, o)]; Push(IntBin(op, rv, ToI32(c)))
+END H_F_GC_BIN;
+
+PROCEDURE H_F_STK_G_BIN();  (* ...; GLOAD m,o; BINOP — len 7 *)
+VAR m: INTEGER; o: LONGINT;
+BEGIN
+  m := SYSTEM.L2I(code[cofs+pc]); o := RD32(cofs+pc+1); op := SYSTEM.L2I(code[cofs+pc+5]); pc := pc+6;
+  b := globals[GSlot(m, o)]; a := Pop(); Push(IntBin(op, a, b))
+END H_F_STK_G_BIN;
+
+PROCEDURE H_F_GG_BIN_GST();  (* GLOAD; GLOAD; BINOP; STORE_GLOBAL — len 19 *)
+VAR m1, m2, m3: INTEGER; o1, o2, o3: LONGINT;
+BEGIN
+  m1 := SYSTEM.L2I(code[cofs+pc]); o1 := RD32(cofs+pc+1);
+  m2 := SYSTEM.L2I(code[cofs+pc+6]); o2 := RD32(cofs+pc+7);
+  op := SYSTEM.L2I(code[cofs+pc+11]);
+  m3 := SYSTEM.L2I(code[cofs+pc+13]); o3 := RD32(cofs+pc+14); pc := pc+18;
+  rv := globals[GSlot(m1, o1)]; b := globals[GSlot(m2, o2)]; globals[GSlot(m3, o3)] := IntBin(op, rv, b)
+END H_F_GG_BIN_GST;
+
+PROCEDURE H_F_INC_G();  (* GLOAD m,o; CONST_I c; IADD; STORE_GLOBAL m,o — len 18 *)
+VAR m: INTEGER; o, c: LONGINT;
+BEGIN
+  m := SYSTEM.L2I(code[cofs+pc]); o := RD32(cofs+pc+1); c := RD32(cofs+pc+6); pc := pc+17;
+  slot := GSlot(m, o); globals[slot] := ToI32(globals[slot] + ToI32(c))
+END H_F_INC_G;
+
+PROCEDURE H_F_MOV_GG();  (* GLOAD m1,o1; STORE_GLOBAL m2,o2 — len 12 *)
+VAR m1, m2: INTEGER; o1, o2: LONGINT;
+BEGIN
+  m1 := SYSTEM.L2I(code[cofs+pc]); o1 := RD32(cofs+pc+1);
+  m2 := SYSTEM.L2I(code[cofs+pc+6]); o2 := RD32(cofs+pc+7); pc := pc+11;
+  globals[GSlot(m2, o2)] := globals[GSlot(m1, o1)]
+END H_F_MOV_GG;
+
+
 
 PROCEDURE InitHandlers();
 BEGIN
@@ -1542,6 +1788,18 @@ BEGIN
   handlers[OP_L2I] := H_OP_L2I;
   handlers[OP_JUMPTABLE] := H_OP_JUMPTABLE;
   handlers[OP_NOP] := H_OP_NOP;
+  handlers[F_LL_BIN] := H_F_LL_BIN;
+  handlers[F_LC_BIN] := H_F_LC_BIN;
+  handlers[F_STK_L_BIN] := H_F_STK_L_BIN;
+  handlers[F_LL_BIN_ST] := H_F_LL_BIN_ST;
+  handlers[F_INC_L] := H_F_INC_L;
+  handlers[F_MOV_LL] := H_F_MOV_LL;
+  handlers[F_GG_BIN] := H_F_GG_BIN;
+  handlers[F_GC_BIN] := H_F_GC_BIN;
+  handlers[F_STK_G_BIN] := H_F_STK_G_BIN;
+  handlers[F_GG_BIN_GST] := H_F_GG_BIN_GST;
+  handlers[F_INC_G] := H_F_INC_G;
+  handlers[F_MOV_GG] := H_F_MOV_GG;
 END InitHandlers;
 
 (* ---------- the interpreter: threaded-code dispatch ----------
@@ -1560,12 +1818,17 @@ BEGIN
     fextra[fp] := 0; fcref[fp] := 0;
     INC(fp); sp := sp + pnlocals[m, 0]
   END;
-  running := TRUE;
+  running := TRUE; oldfp := -1;
   WHILE running & (fp > 0) DO
-    cur := fmod[fp-1]; cofs := pcofs[cur, fproc[fp-1]]; pc := fpc[fp-1]; oldfp := fp;
+    (* reload cur/cofs/pc from the frame only when the frame changed (call/ret) —
+       CALL/CALLP save the return pc in fpc themselves; plain handlers leave the
+       global pc current, so no per-instruction write-back is needed *)
+    IF fp # oldfp THEN
+      cur := fmod[fp-1]; cofs := pcofs[cur, fproc[fp-1]]; pc := fpc[fp-1]
+    END;
+    oldfp := fp;
     h := PROCV(code[cofs + pc]); INC(pc);
-    h();
-    IF fp = oldfp THEN fpc[fp-1] := pc END
+    h()
   END
 END;
 

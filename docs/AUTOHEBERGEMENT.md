@@ -84,6 +84,17 @@ justifie à l'usage).
      default targets[]` au lieu d'une chaîne de comparaisons. `obvm` saute en
      O(1), `ob2c` émet un vrai `switch` C (jump table gcc). Mesuré sur Queens
      via `VM.Mod` : natif 805 → **523 ms**, sur obvm 1986 → **1183 ms**.
+   - ✅ **Fusion de peephole au chargement dans `VM.Mod` (29/11)** — variante
+     *locale au threaded code*, sans toucher au format `.obc` : 12 handlers
+     fusionnés (ids internes 100–111 : `F_LL_BIN`, `F_LC_BIN`, `F_STK_L_BIN`,
+     `F_LL_BIN_ST`, `F_INC_L`, `F_MOV_LL`, `F_GG_BIN`, `F_GC_BIN`,
+     `F_STK_G_BIN`, `F_GG_BIN_GST`, `F_INC_G`, `F_MOV_GG`). Une séquence reconnue
+     est remplacée par un seul slot handler suivi des octets originaux —
+     **longueur identique**, donc cibles de saut valides sans remap (pre-pass
+     `ScanTargets` + garde `NoTgt`). Boucle `Run` allégée : resynchronisation
+     de `pc` depuis la frame seulement quand celle-ci change (call/ret).
+     Mesuré (`Bench` 20M, VM.Mod natif) : 141124 → **93078 ms (×1,52)** ;
+     obvm C = 2642 ms. Tests 225/225.
    - Candidats restants (à affiner avec un profiler) :
 
    | Superinstruction | Sémantique | Gain |

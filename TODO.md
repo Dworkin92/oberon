@@ -77,7 +77,7 @@ autonome, `VM.Mod` sur obvm, `VM.Mod` natif, + phases PASS-OC). Voir
 - [ ] GC ou free-list propre (aujourd'hui `NEW` n'est jamais libéré)
 - [ ] `WITH`, `DISPOSE` prédéfini, `MIN/MAX`
 - [ ] `&`/`OR` court-circuitants (option `AND`/`OR` à la Wirth-2 ?)
-- [ ] Benchmarks officiels VM.Mod natif vs obvm dans le README
+- [x] Benchmarks officiels VM.Mod natif vs obvm dans le README (Bench 20M : obvm C 2642 ms ; VM.Mod natif 141124 ms → 93078 ms après fusion de peephole au chargement, 29/11))
 - [ ] Documentation : porter `docs/LANGAGE.md` à jour à chaque extension
 
 ## 📌 Ordre conseillé
