@@ -55,6 +55,30 @@ run_octest() {
   fi
 }
 
+# OC C-backend phase: OC.Mod emits C (-c), gcc compiles it natively, run, diff vs reference
+run_occtest() {
+  local name=$1; local input=$2; shift 2
+  if [ "$HAVE_OC" != 1 ]; then return; fi
+  if ! $BIN/obvm.exe ../selfhost/OC.obc "examples/$name.Mod" -c -o "tests/out/$name.occ.c" 2> "tests/out/$name.occ.log"; then
+    echo "FAIL-OCC $name (OC -c)"; head -3 "tests/out/$name.occ.log"; fail=$((fail+1)); return
+  fi
+  if ! $CC -O2 -std=gnu11 -w -Isrc -o "tests/out/$name.occ.exe" "tests/out/$name.occ.c" src/rt.c src/ob.c src/model.c src/module.c $FFI_O -lm 2> "tests/out/$name.occ.gcc.log"; then
+    echo "FAIL-OCC $name (gcc)"; head -5 "tests/out/$name.occ.gcc.log"; fail=$((fail+1)); return
+  fi
+  if [ -n "$input" ]; then
+    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.occ.exe" "tests/out/$name.occ.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
+  else
+    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.occ.exe" "tests/out/$name.occ.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
+  fi
+  sed -i 's/\r$//' "tests/out/$name.occ.txt"
+  if diff -q "tests/expected/$name.txt" "tests/out/$name.occ.txt" > /dev/null; then
+    echo "PASS-OCC $name"; pass=$((pass+1))
+  else
+    echo "FAIL-OCC $name (output differs)"; diff "tests/expected/$name.txt" "tests/out/$name.occ.txt" | head -10
+    fail=$((fail+1))
+  fi
+}
+
 run_test() {
   local name=$1; local input=$2; shift 2   # extra args = program args (SYSTEM.ARGV)
   rm -f "examples/$name.obc"
@@ -173,18 +197,19 @@ run_vmntest() {
   fi
 }
 
-for m in Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo; do
+for m in Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd; do
   run_test "$m" ""
   run_ctest "$m" ""
   run_embedtest "$m" ""
+  run_occtest "$m" ""
   run_vmtest "$m" ""
   run_vmntest "$m" ""
 done
-run_test Echo '7\n2.5\nOberon\n';        run_ctest Echo '7\n2.5\nOberon\n';   run_embedtest Echo '7\n2.5\nOberon\n'; run_vmtest Echo '7\n2.5\nOberon\n';   run_vmntest Echo '7\n2.5\nOberon\n'
-run_test Bytes 'AB\000\377';             run_ctest Bytes 'AB\000\377';      run_embedtest Bytes 'AB\000\377';    run_vmtest Bytes 'AB\000\377';      run_vmntest Bytes 'AB\000\377'
-run_test SysDemo '' alpha 42;            run_ctest SysDemo '' alpha 42;     run_embedtest SysDemo '' alpha 42;   run_vmtest SysDemo '' alpha 42;     run_vmntest SysDemo '' alpha 42
+run_test Echo '7\n2.5\nOberon\n';        run_ctest Echo '7\n2.5\nOberon\n';   run_embedtest Echo '7\n2.5\nOberon\n'; run_occtest Echo '7\n2.5\nOberon\n'; run_vmtest Echo '7\n2.5\nOberon\n';   run_vmntest Echo '7\n2.5\nOberon\n'
+run_test Bytes 'AB\000\377';             run_ctest Bytes 'AB\000\377';      run_embedtest Bytes 'AB\000\377';    run_occtest Bytes 'AB\000\377';    run_vmtest Bytes 'AB\000\377';      run_vmntest Bytes 'AB\000\377'
+run_test SysDemo '' alpha 42;            run_ctest SysDemo '' alpha 42;     run_embedtest SysDemo '' alpha 42;   run_occtest SysDemo '' alpha 42;   run_vmtest SysDemo '' alpha 42;     run_vmntest SysDemo '' alpha 42
 # LexDump : test du scanner Oberon selfhost/OCS.Mod (dump des tokens de Hello.Mod)
-run_test LexDump '' examples/Hello.Mod; run_ctest LexDump '' examples/Hello.Mod; run_embedtest LexDump '' examples/Hello.Mod; run_vmtest LexDump '' examples/Hello.Mod; run_vmntest LexDump '' examples/Hello.Mod
+run_test LexDump '' examples/Hello.Mod; run_ctest LexDump '' examples/Hello.Mod; run_embedtest LexDump '' examples/Hello.Mod; run_occtest LexDump '' examples/Hello.Mod; run_vmtest LexDump '' examples/Hello.Mod; run_vmntest LexDump '' examples/Hello.Mod
 # SqlDemo passe par lib/Sqlite.Mod : binding PUR Oberon au-dessus du FFI SYSTEM
 # (LOADLIB "sqlite3.dll" -> C:\Local\Tools\sqlite3\sqlite3.dll en repli, SYMBOL, CALLC).
 

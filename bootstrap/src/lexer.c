@@ -172,7 +172,7 @@ static void readString(void) {
       int c2 = fgetc(src);
       if (c2 == '"') { /* doubled quote = literal " */
         if (slen < 4095) sval[slen++] = '"';
-        adv(); adv();
+        adv();
         continue;
       }
       ungetc(c2, src);

@@ -3163,21 +3163,602 @@ BEGIN
   dst[i] := 0X
 END AppendStr;
 
-VAR bodyIdx, i, dot: INTEGER;
+(* ================= C backend (port of bootstrap/src/ob2c.c) =================
+   In C mode (-c), OC still builds the bytecode (it is the IR), writes the .obc
+   as usual, then unrolls the bytecode to straight-line C (one function per proc,
+   goto for jumps, procTab for calls) — same output shape as ob2c. *)
+
+CONST MAXCM = 128; CMAXIMP = 32; CODEBUF = 131072;
+
+TYPE CodeRef = POINTER TO ARRAY CODEBUF OF CHAR;
+     IntArr  = POINTER TO ARRAY CODEBUF OF INTEGER;
+     CMod = RECORD
+       name: StrRef;
+       nimp: INTEGER; imp: ARRAY CMAXIMP OF StrRef;
+       nprocs: INTEGER
+     END;
+
+VAR cMods: ARRAY MAXCM OF CMod; nCMod: INTEGER;
+    cPaths: ARRAY MAXCM OF StrRef;
+    cOut: Files.File; cBuf: CodeRef; cIsT: IntArr;
+    cMode, cEmbed: BOOLEAN; obcPath: ARRAY 600 OF CHAR;
+
+PROCEDURE CS(s: ARRAY OF CHAR); (* write one line of C *)
+BEGIN Files.Write(cOut, s, StrLenA(s)); Files.WriteByte(cOut, 10)
+END CS;
+
+PROCEDURE WS(s: ARRAY OF CHAR); (* write raw text, no newline *)
+BEGIN Files.Write(cOut, s, StrLenA(s))
+END WS;
+
+PROCEDURE CI(v: LONGINT); (* write decimal integer *)
+VAR b: ARRAY 24 OF CHAR; i, j, k: INTEGER; neg: BOOLEAN;
+BEGIN
+  neg := v < 0; IF neg THEN v := -v END;
+  i := 0;
+  REPEAT b[i] := CHR(ORD('0') + SYSTEM.L2I(v MOD 10)); v := v DIV 10; INC(i) UNTIL v = 0;
+  IF neg THEN b[i] := '-'; INC(i) END;
+  k := 0;
+  WHILE k < i DO j := i - 1 - k; Files.WriteByte(cOut, ORD(b[j])); INC(k) END
+END CI;
+
+PROCEDURE CH(v: LONGINT); (* write 16 uppercase hex digits *)
+VAR i, j, d: INTEGER; p: LONGINT;
+BEGIN
+  i := 15;
+  WHILE i >= 0 DO
+    p := 1; j := 0; WHILE j < i DO p := p * 16; INC(j) END;
+    d := SYSTEM.L2I((v DIV p) MOD 16);
+    IF d < 10 THEN Files.WriteByte(cOut, 48 + d) ELSE Files.WriteByte(cOut, 55 + d) END;
+    DEC(i)
+  END
+END CH;
+
+PROCEDURE Hex2(b: INTEGER);
+VAR d: INTEGER;
+BEGIN
+  d := b DIV 16; IF d < 10 THEN Files.WriteByte(cOut, 48 + d) ELSE Files.WriteByte(cOut, 55 + d) END;
+  d := b MOD 16; IF d < 10 THEN Files.WriteByte(cOut, 48 + d) ELSE Files.WriteByte(cOut, 55 + d) END
+END Hex2;
+
+PROCEDURE Rd32(VAR pc: INTEGER): LONGINT;
+VAR v: LONGINT; i: INTEGER;
+BEGIN
+  v := 0; i := 0;
+  WHILE i < 4 DO
+    v := v + SYSTEM.LSH(SYSTEM.BAND(ORD(cBuf[pc]), 255), 8 * i); INC(pc); INC(i)
+  END;
+  RETURN v
+END Rd32;
+
+PROCEDURE Rd64(VAR pc: INTEGER): LONGINT;
+VAR v: LONGINT; i: INTEGER;
+BEGIN
+  v := 0; i := 0;
+  WHILE i < 8 DO
+    v := v + SYSTEM.LSH(SYSTEM.BAND(ORD(cBuf[pc]), 255), 8 * i); INC(pc); INC(i)
+  END;
+  RETURN v
+END Rd64;
+
+PROCEDURE OpLen(op: INTEGER): INTEGER;
+BEGIN
+  IF (op = OP_CONST_I) OR (op = OP_CONST_S) OR (op = OP_LOAD_LOCAL) OR (op = OP_STORE_LOCAL) OR
+     (op = OP_ADDR_LOCAL) OR (op = OP_LEN) OR (op = OP_COPY) OR (op = OP_JMP) OR (op = OP_JZ) OR
+     (op = OP_JNZ) THEN RETURN 4 END;
+  IF (op = OP_CONST_R) OR (op = OP_CONST_L) THEN RETURN 8 END;
+  IF (op = OP_LOAD_GLOBAL) OR (op = OP_STORE_GLOBAL) OR (op = OP_ADDR_GLOBAL) OR (op = OP_NEW) OR
+     (op = OP_ALLOC_ARRAY) OR (op = OP_ISTYPE) OR (op = OP_CHECKTYPE) OR (op = OP_DISPOSE) THEN
+    RETURN 5
+  END;
+  IF (op = OP_CALL) OR (op = OP_PROCVAL) THEN RETURN 12 END;
+  RETURN 0
+END OpLen;
+
+PROCEDURE SkipType(f: Files.File);
+VAR k, nd, nf, np, j: INTEGER;
+BEGIN
+  k := R8(f); dummyR := RStr(f); R8(f); (* kind, name, exported *)
+  IF k = TK_ARRAY THEN
+    nd := SYSTEM.L2I(RU32(f));
+    IF nd >= 0 THEN j := 0; WHILE j < nd DO RU32(f); INC(j) END END;
+    RU32(f) (* elem *)
+  ELSIF k = TK_RECORD THEN
+    RU32(f); RU32(f); (* payload, base *)
+    nf := SYSTEM.L2I(RU32(f)); j := 0;
+    WHILE j < nf DO dummyR := RStr(f); RU32(f); RU32(f); INC(j) END
+  ELSIF k = TK_POINTER THEN
+    RU32(f)
+  ELSIF k = TK_PROC THEN
+    np := SYSTEM.L2I(RU32(f)); j := 0;
+    WHILE j < np DO RU32(f); R8(f); INC(j) END;
+    RU32(f) (* result *)
+  END
+END SkipType;
+
+(* skip globalSize/globals/types; returns nprocs *)
+PROCEDURE SkipGlobalsTypes(f: Files.File): INTEGER;
+VAR ng, nt, i: INTEGER;
+BEGIN
+  RU32(f); (* globalSize *)
+  ng := SYSTEM.L2I(RU32(f)); i := 0;
+  WHILE i < ng DO dummyR := RStr(f); RU32(f); RU32(f); R8(f); INC(i) END;
+  nt := SYSTEM.L2I(RU32(f)); i := 0;
+  WHILE i < nt DO SkipType(f); INC(i) END;
+  RETURN SYSTEM.L2I(RU32(f))
+END SkipGlobalsTypes;
+
+PROCEDURE ScanCHeader(path: ARRAY OF CHAR; VAR cm: CMod);
+VAR f: Files.File; magic: ARRAY 4 OF CHAR; ni, i: INTEGER;
+BEGIN
+  f := Files.Open(path);
+  IF f = NIL THEN ErrN("cannot open", path) END;
+  Files.Read(f, magic, 4);
+  IF ~NameEqS(magic, "OBC7") THEN ErrN("bad .obc magic", path) END;
+  RU32(f); (* version *)
+  dummyR := RStr(f); (* module name *)
+  ni := SYSTEM.L2I(RU32(f));
+  IF ni > CMAXIMP THEN Err("too many imports") END;
+  cm.nimp := ni;
+  i := 0;
+  WHILE i < ni DO
+    dummyR := RStr(f);
+    NEW(cm.imp[i]); CopyStr(dummyR^, cm.imp[i]^);
+    INC(i)
+  END;
+  cm.nprocs := SkipGlobalsTypes(f);
+  Files.Close(f)
+END ScanCHeader;
+
+PROCEDURE WalkC(nm: ARRAY OF CHAR);
+VAR path: ARRAY 600 OF CHAR; i, idx: INTEGER; ok: BOOLEAN;
+BEGIN
+  i := 0;
+  WHILE i < nCMod DO
+    IF NameEqS(cMods[i].name^, nm) THEN RETURN END;
+    INC(i)
+  END;
+  ok := FindObc(nm, path);
+  IF ~ok THEN ErrN("OC(C): cannot find module", nm) END;
+  IF nCMod >= MAXCM THEN Err("too many modules for C backend") END;
+  idx := nCMod; INC(nCMod);
+  ScanCHeader(path, cMods[idx]);
+  NEW(cPaths[idx]); CopyStr(path, cPaths[idx]^);
+  NEW(dummyR); CopyStr(nm, dummyR^); cMods[idx].name := dummyR;
+  i := 0;
+  WHILE i < cMods[idx].nimp DO WalkC(cMods[idx].imp[i]^); INC(i) END
+END WalkC;
+
+PROCEDURE EmitEmbed(mainObc: ARRAY OF CHAR);
+VAR f: Files.File; len, i, k, j, n: INTEGER;
+BEGIN
+  f := Files.Open(mainObc);
+  IF f = NIL THEN ErrN("cannot open", mainObc) END;
+  len := SYSTEM.L2I(Files.Length(f));
+  CS("/* embedded main module .obc (ob2c-style --embed) */");
+  CS("static const unsigned char obc_embed[] = {");
+  i := 0;
+  WHILE i < len DO
+    k := 4096; IF len - i < 4096 THEN k := len - i END;
+    Files.Read(f, scratch, k);
+    j := 0;
+    WHILE j < k DO
+      n := i + j;
+      IF n MOD 16 = 0 THEN Files.WriteByte(cOut, 10); Files.WriteByte(cOut, 32); Files.WriteByte(cOut, 32) END;
+      WS("0x");
+      Hex2(ORD(scratch[j]));
+      Files.WriteByte(cOut, ORD(','));
+      IF (n MOD 16 = 15) OR (n = len - 1) THEN Files.WriteByte(cOut, 10) ELSE Files.WriteByte(cOut, 32) END;
+      INC(j)
+    END;
+    i := i + k
+  END;
+  CS("};");
+  Files.Close(f)
+END EmitEmbed;
+PROCEDURE EmitProc(g, pidx, n: INTEGER);
+VAR pc, here, op, i, ld, off: INTEGER; a, b, cc, cnt, base, def, t: LONGINT;
+BEGIN
+  (* pre-pass: collect jump targets *)
+  i := 0; WHILE i < n DO cIsT[i] := 0; INC(i) END;
+  pc := 0;
+  WHILE pc < n DO
+    op := ORD(cBuf[pc]); INC(pc);
+    IF (op = OP_JMP) OR (op = OP_JZ) OR (op = OP_JNZ) THEN
+      a := Rd32(pc); IF a < n THEN cIsT[SYSTEM.L2I(a)] := 1 END
+    ELSIF op = OP_JUMPTABLE THEN
+      cnt := Rd32(pc); base := Rd32(pc); def := Rd32(pc);
+      IF def < n THEN cIsT[SYSTEM.L2I(def)] := 1 END;
+      i := 0; WHILE i < cnt DO t := Rd32(pc); IF t < n THEN cIsT[SYSTEM.L2I(t)] := 1 END; INC(i) END
+    ELSE
+      pc := pc + OpLen(op)
+    END
+  END;
+  (* header *)
+  WS("static void f"); CI(g); Files.WriteByte(cOut, ORD('_')); CI(pidx); CS("(VM *vm) {");
+  CS("  Frame *fr = &vm->frames[vm->fp - 1];");
+  CS("  VMMod *cur = vm->mods[fr->mod];");
+  CS("  (void)fr; (void)cur;");
+  (* body *)
+  pc := 0;
+  WHILE pc < n DO
+    here := pc;
+    IF cIsT[here] # 0 THEN WS("L"); CI(here); CS(": ;") END;
+    op := ORD(cBuf[pc]); INC(pc);
+    CASE op OF
+      OP_NOP: CS("  ;")
+    | OP_CONST_I:
+        a := Rd32(pc);
+        WS("  push(vm, (Cell)(int32_t)"); CI(SYSTEM.L2I(a)); CS(");")
+    | OP_CONST_R, OP_CONST_L:
+        a := Rd64(pc);
+        WS("  push(vm, (Cell)(int64_t)UINT64_C(0x"); CH(a); CS("));")
+    | OP_CONST_S:
+        a := Rd32(pc);
+        WS("  push(vm, cur->strRefs["); CI(a); CS("]);")
+    | OP_LOAD_LOCAL, OP_STORE_LOCAL, OP_ADDR_LOCAL:
+        a := Rd32(pc);
+        ld := SYSTEM.L2I(a DIV 65536); off := SYSTEM.L2I(a MOD 65536);
+        WS("  { int ld = "); CI(ld); WS(", off = "); CI(off);
+        CS("; int fi = vm->fp - 1;");
+        CS("    while (ld-- > 0) { fi = vm->frames[fi].slink; if (fi < 0) vmRuntimeError(vm, ""bad static link""); }");
+        CS("    int slot = vm->frames[fi].base + off;");
+        IF op = OP_LOAD_LOCAL THEN CS("    push(vm, vm->stack[slot]); }")
+        ELSIF op = OP_STORE_LOCAL THEN CS("    vm->stack[slot] = pop(vm); }")
+        ELSE CS("    push(vm, MK_STACK_ADDR(slot)); }") END
+    | OP_LOAD_GLOBAL, OP_STORE_GLOBAL, OP_ADDR_GLOBAL:
+        b := ORD(cBuf[pc]); INC(pc);
+        a := Rd32(pc);
+        WS("  { int g = cur->map["); CI(b); CS("];");
+        IF op = OP_LOAD_GLOBAL THEN
+          WS("    push(vm, vm->mods[g]->globals["); CI(a); CS("]); }")
+        ELSIF op = OP_STORE_GLOBAL THEN
+          WS("    vm->mods[g]->globals["); CI(a); CS("] = pop(vm); }")
+        ELSE
+          WS("    push(vm, MK_GLOBAL_ADDR(g, "); CI(a); CS(")); } /* absolute gid */")
+        END
+    | OP_LOAD_AT:   CS("  { Cell a = pop(vm); push(vm, memRead(vm, a)); }")
+    | OP_STORE_AT:  CS("  { Cell v = pop(vm); Cell a = pop(vm); memWrite(vm, a, v); }")
+    | OP_TO_ADDR:   CS("  { Cell r = pop(vm); push(vm, MK_HEAP_ADDR(r)); }")
+    | OP_IADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a + (int32_t)b)); }")
+    | OP_ISUB: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a - (int32_t)b)); }")
+    | OP_IMUL: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a * (int32_t)b)); }")
+    | OP_IDIV:
+        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }")
+    | OP_IMOD:
+        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }")
+    | OP_INEG: CS("  { Cell a = pop(vm); push(vm, (Cell)(int32_t)(-(int32_t)a)); }")
+    | OP_IABS: CS("  { Cell a = pop(vm); int32_t v = (int32_t)a; push(vm, v < 0 ? (Cell)(-v) : a); }")
+    | OP_IODD: CS("  { Cell a = pop(vm); push(vm, ((int32_t)a) & 1); }")
+    | OP_FADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) + cellToDouble(b))); }")
+    | OP_FSUB: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) - cellToDouble(b))); }")
+    | OP_FMUL: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) * cellToDouble(b))); }")
+    | OP_FDIV: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) / cellToDouble(b))); }")
+    | OP_FNEG: CS("  { Cell a = pop(vm); push(vm, cellFromDouble(-cellToDouble(a))); }")
+    | OP_FABS: CS("  { Cell a = pop(vm); double d = cellToDouble(a); push(vm, cellFromDouble(d < 0 ? -d : d)); }")
+    | OP_FFLOOR: CS("  { Cell a = pop(vm); double d = cellToDouble(a); push(vm, (Cell)(int32_t)(int64_t)floor(d)); }")
+    | OP_I2F:  CS("  { Cell a = pop(vm); push(vm, cellFromDouble((double)(int32_t)a)); }")
+    | OP_F2I:  CS("  { Cell a = pop(vm); double d = cellToDouble(a); push(vm, (Cell)(int32_t)(int64_t)d); }")
+    | OP_ILT: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (int32_t)a < (int32_t)b); }")
+    | OP_ILE: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (int32_t)a <= (int32_t)b); }")
+    | OP_IGT: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (int32_t)a > (int32_t)b); }")
+    | OP_IGE: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (int32_t)a >= (int32_t)b); }")
+    | OP_IEQ: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a == b); }")
+    | OP_INE: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a != b); }")
+    | OP_FLT: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellToDouble(a) < cellToDouble(b)); }")
+    | OP_FLE: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellToDouble(a) <= cellToDouble(b)); }")
+    | OP_FGT: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellToDouble(a) > cellToDouble(b)); }")
+    | OP_FGE: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellToDouble(a) >= cellToDouble(b)); }")
+    | OP_FEQ: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellToDouble(a) == cellToDouble(b)); }")
+    | OP_FNE: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellToDouble(a) != cellToDouble(b)); }")
+    | OP_EQ:  CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a == b); }")
+    | OP_NE:  CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a != b); }")
+    | OP_AND: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a && b); }")
+    | OP_OR:  CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a || b); }")
+    | OP_NOT: CS("  { Cell a = pop(vm); push(vm, !a); }")
+    | OP_SET_UNION:  CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (a | b) & 0xFFFFFFFFLL); }")
+    | OP_SET_DIFF:   CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (a & ~b) & 0xFFFFFFFFLL); }")
+    | OP_SET_INTER:  CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (a & b) & 0xFFFFFFFFLL); }")
+    | OP_SET_MEMBER:
+        CS("  { Cell s = pop(vm), x = pop(vm); if (x < 0 || x > 31) vmRuntimeError(vm, ""set element out of range""); push(vm, (s >> x) & 1); }")
+    | OP_SHL: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((uint32_t)(int32_t)a << (b & 31))); }")
+    | OP_SHR: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((uint32_t)(int32_t)a >> (b & 31))); }")
+    | OP_JMP:
+        a := Rd32(pc); WS("  goto L"); CI(a); CS(";")
+    | OP_JZ:
+        a := Rd32(pc); WS("  if (pop(vm) == 0) goto L"); CI(a); CS(";")
+    | OP_JNZ:
+        a := Rd32(pc); WS("  if (pop(vm) != 0) goto L"); CI(a); CS(";")
+    | OP_CALL:
+        a := Rd32(pc); b := Rd32(pc); cc := Rd32(pc);
+        WS("  { int lmod = "); CI(a);
+        WS(", procIdx = "); CI(b);
+        WS(", steps = "); CI(cc); CS(";");
+        CS("    if (lmod == 255) {");
+        CS("      int nparams = builtinNparams(procIdx);");
+        CS("      int base = vm->sp - nparams;");
+        CS("      callBuiltin(vm, procIdx, base, nparams);");
+        CS("      vm->sp = base + (builtinHasResult(procIdx) ? 1 : 0);");
+        CS("    } else {");
+        WS("      int g = cur->map["); CI(a); CS("];");
+        CS("      VMMod *callee = vm->mods[g];");
+        CS("      LProc *cp = &callee->lm->procs[procIdx];");
+        CS("      int base = vm->sp - cp->nparams;");
+        CS("      int fi = vm->fp - 1;");
+        CS("      int st = steps;");
+        CS("      while (st-- > 0) { fi = vm->frames[fi].slink; if (fi < 0) break; }");
+        CS("      if (vm->fp >= vm->frameCap) {");
+        CS("        vm->frameCap *= 2;");
+        CS("        vm->frames = realloc(vm->frames, vm->frameCap * sizeof(Frame));");
+        CS("        fr = &vm->frames[vm->fp - 1];");
+        CS("      }");
+        CS("      Frame *nf = &vm->frames[vm->fp++];");
+        CS("      nf->mod = g; nf->proc = procIdx; nf->pc = 0; nf->base = base; nf->slink = fi;");
+        CS("      nf->extra = 0; nf->cref = 0;");
+        CS("      vm->sp = base + cp->nlocals;");
+        CS("      procTab[g][procIdx](vm);");
+        CS("      fr = &vm->frames[vm->fp - 1];");
+        CS("      cur = vm->mods[fr->mod];");
+        CS("      if (!vm->running) return;");
+        CS("    }");
+        CS("  }")
+    | OP_RET:
+        CS("  rtLeaveFrame(vm);");
+        CS("  return;")
+    | OP_NEW:
+        b := ORD(cBuf[pc]); INC(pc); a := Rd32(pc);
+        WS("  push(vm, rtNew(vm, "); CI(b); WS(", "); CI(a); CS("));")
+    | OP_DISPOSE:
+        b := ORD(cBuf[pc]); INC(pc); a := Rd32(pc);
+        WS("  rtDispose(vm, pop(vm), "); CI(b); WS(", "); CI(a); CS(");")
+    | OP_PROCVAL:
+        a := Rd32(pc); b := Rd32(pc); cc := Rd32(pc);
+        WS("  push(vm, rtProcVal(vm, "); CI(a); WS(", "); CI(b); WS(", "); CI(cc); CS("));")
+    | OP_CALLP:
+        CS("  { rtCallP(vm, pop(vm));");
+        CS("    Frame *tf = &vm->frames[vm->fp - 1];");
+        CS("    procTab[tf->mod][tf->proc](vm);");
+        CS("    fr = &vm->frames[vm->fp - 1];");
+        CS("    cur = vm->mods[fr->mod];");
+        CS("    if (!vm->running) return;");
+        CS("  }")
+    | OP_ALLOC_ARRAY:
+        b := ORD(cBuf[pc]); INC(pc); a := Rd32(pc);
+        WS("  { VMMod *tm = vm->mods[cur->map["); CI(b); CS("]];");
+        WS("    Type *t = tm->lm->types["); CI(a); CS("];");
+        CS("    if (t->kind != TK_ARRAY) vmRuntimeError(vm, ""ALLOC_ARRAY on non-array"");");
+        CS("    push(vm, allocArrayObj(vm, t)); }")
+    | OP_ELEM_ADDR:
+        CS("  { Cell acc = pop(vm); Cell ref = pop(vm);");
+        CS("    if (ref == 0) vmRuntimeError(vm, ""nil pointer dereference"");");
+        CS("    Cell tag = vm->heap[ref];");
+        CS("    if (tag >= 0) vmRuntimeError(vm, ""indexing non-array"");");
+        CS("    int ndim = (int)-tag; Cell total = vm->heap[ref + ndim + 1];");
+        CS("    if (acc < 0 || acc >= total) vmRuntimeError(vm, ""index out of range"");");
+        CS("    push(vm, MK_HEAP_ADDR(ref + ndim + 2 + acc)); }")
+    | OP_LEN:
+        a := Rd32(pc);
+        WS("  { uint32_t d = "); CI(a); CS("; Cell ref = pop(vm);");
+        CS("    if (ref == 0) vmRuntimeError(vm, ""LEN of nil"");");
+        CS("    Cell tag = vm->heap[ref];");
+        CS("    if (tag >= 0) vmRuntimeError(vm, ""LEN of non-array"");");
+        CS("    int ndim = (int)-tag;");
+        CS("    if ((int)d < 0 || (int)d >= ndim) vmRuntimeError(vm, ""bad LEN dimension"");");
+        CS("    push(vm, vm->heap[ref + 1 + d]); }")
+    | OP_ISTYPE, OP_CHECKTYPE:
+        b := ORD(cBuf[pc]); INC(pc); a := Rd32(pc);
+        WS("  { VMMod *tm = vm->mods[cur->map["); CI(b); CS("]];");
+        WS("    int tag = tm->rtTag["); CI(a); CS("];");
+        CS("    Cell ref = pop(vm); int ok = 0;");
+        CS("    if (ref != 0) { int t = (int)vm->heap[ref];");
+        CS("      while (t > 0) { if (t == tag) { ok = 1; break; } t = vmTagBase[t]; } }");
+        IF op = OP_CHECKTYPE THEN
+          CS("    if (!ok) vmRuntimeError(vm, ""type guard failed""); push(vm, ref); }")
+        ELSE
+          CS("    push(vm, ok); }")
+        END
+    | OP_COPY:
+        a := Rd32(pc);
+        CS("  { Cell src = pop(vm); Cell dst = pop(vm);");
+        WS("    for (uint32_t i = 0; i < "); CI(a); CS("; i++) memWrite(vm, dst + (Cell)i, memRead(vm, src + (Cell)i)); }")
+    | OP_COPY_STR:
+        CS("  { Cell dstRef = pop(vm); Cell srcRef = pop(vm);");
+        CS("    if (srcRef == 0 || dstRef == 0) vmRuntimeError(vm, ""COPY with nil array"");");
+        CS("    int snd = (int)-vm->heap[srcRef]; int dnd = (int)-vm->heap[dstRef];");
+        CS("    int stot = (int)vm->heap[srcRef + snd + 1]; int dtot = (int)vm->heap[dstRef + dnd + 1];");
+        CS("    int nn = stot < dtot ? stot : dtot;");
+        CS("    int shdr = snd + 2, dhdr = dnd + 2;");
+        CS("    for (int i = 0; i < nn; i++) vm->heap[dstRef + dhdr + i] = vm->heap[srcRef + shdr + i]; }")
+    | OP_AADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a + b); }")
+    | OP_LADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a + b); }")
+    | OP_LSUB: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a - b); }")
+    | OP_LMUL: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a * b); }")
+    | OP_LDIV:
+        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }")
+    | OP_LMOD:
+        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }")
+    | OP_LNEG: CS("  { Cell a = pop(vm); push(vm, -a); }")
+    | OP_LABS: CS("  { Cell a = pop(vm); push(vm, a < 0 ? -a : a); }")
+    | OP_LODD: CS("  { Cell a = pop(vm); push(vm, (int64_t)a & 1); }")
+    | OP_LLT: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (int64_t)a < (int64_t)b); }")
+    | OP_LLE: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (int64_t)a <= (int64_t)b); }")
+    | OP_LGT: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (int64_t)a > (int64_t)b); }")
+    | OP_LGE: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (int64_t)a >= (int64_t)b); }")
+    | OP_LEQ: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a == b); }")
+    | OP_LNE: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a != b); }")
+    | OP_L2I: CS("  { Cell a = pop(vm); push(vm, (Cell)(int32_t)(int64_t)a); }")
+    | OP_JUMPTABLE:
+        cnt := Rd32(pc); base := Rd32(pc); def := Rd32(pc);
+        WS("  { Cell sv = pop(vm); int32_t idx = (int32_t)sv - "); CI(SYSTEM.L2I(base)); CS(";");
+        CS("    switch (idx) {");
+        i := 0;
+        WHILE i < cnt DO
+          t := Rd32(pc);
+          WS("      case "); CI(i); WS(": goto L"); CI(t); CS(";");
+          INC(i)
+        END;
+        WS("      default: goto L"); CI(def); CS("; } }")
+    | OP_DUP:   CS("  push(vm, peek(vm));")
+    | OP_DROP:  CS("  pop(vm);")
+    | OP_SWAP:  CS("  { Cell b = pop(vm), a = pop(vm); push(vm, b); push(vm, a); }")
+    ELSE
+      Err("OC(C): unsupported opcode")
+    END
+  END;
+  CS("}")
+END EmitProc;
+
+PROCEDURE EmitModuleBodies(g: INTEGER);
+VAR f: Files.File; magic: ARRAY 4 OF CHAR; ni, np, i, j, m, npar, codelen, k: INTEGER;
+BEGIN
+  f := Files.Open(cPaths[g]^);
+  IF f = NIL THEN ErrN("cannot open", cPaths[g]^) END;
+  Files.Read(f, magic, 4);
+  RU32(f); (* version *)
+  dummyR := RStr(f); (* name *)
+  ni := SYSTEM.L2I(RU32(f)); i := 0;
+  WHILE i < ni DO dummyR := RStr(f); INC(i) END;
+  np := SkipGlobalsTypes(f);
+  i := 0;
+  WHILE i < np DO
+    dummyR := RStr(f); R8(f); R8(f); (* name, exported, isBody *)
+    npar := SYSTEM.L2I(RU32(f)); j := 0;
+    WHILE j < npar DO dummyR := RStr(f); RU32(f); R8(f); INC(j) END;
+    RU32(f); R8(f); RU32(f); (* nlocals, hasResult, result *)
+    codelen := SYSTEM.L2I(RU32(f));
+    IF codelen > CODEBUF THEN Err("proc code too large for C backend buffer") END;
+    j := 0;
+    WHILE j < codelen DO
+      k := 4096; IF codelen - j < 4096 THEN k := codelen - j END;
+      Files.Read(f, scratch, k);
+      m := 0; WHILE m < k DO cBuf[j + m] := scratch[m]; INC(m) END;
+      j := j + k
+    END;
+    EmitProc(g, i, codelen);
+    INC(i)
+  END;
+  Files.Close(f)
+END EmitModuleBodies;
+
+PROCEDURE EmitC(mainObc, outC: ARRAY OF CHAR);
+VAR g, p: INTEGER;
+BEGIN
+  nCMod := 0;
+  NEW(cBuf); NEW(cIsT);
+  WalkC(modName); (* inDir already set from the source file *)
+  cOut := Files.Create(outC);
+  IF cOut = NIL THEN ErrN("OC(C): cannot write", outC) END;
+  WS("/* generated by OC (Oberon-written compiler) from ");
+  Files.Write(cOut, mainObc, StrLenA(mainObc));
+  CS(" — do not edit.");
+  CS("   bytecode unrolled to straight-line C; runtime in rt.c.");
+  IF cEmbed THEN
+    CS("   --embed: the main module .obc is embedded below; the exe is standalone");
+    CS("   (imports still resolve via OBERON_PATH / OBERON_HOME/lib at runtime).")
+  END;
+  CS("   build (from bootstrap/): gcc -O2 -Isrc <out.c> src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm");
+  IF cEmbed THEN CS("   run:   ./a.out [args...]   (no .obc needed)")
+  ELSE CS("   run:   ./a.out <file.obc> [args...]") END;
+  CS(" */");
+  CS("#include ""rt.h""");
+  CS("#ifdef _WIN32");
+  CS("#include <fcntl.h>");
+  CS("#include <io.h>");
+  CS("#endif");
+  CS("typedef void (*ProcFn)(VM *);");
+  IF cEmbed THEN EmitEmbed(mainObc) END;
+  (* forward declarations *)
+  g := 0;
+  WHILE g < nCMod DO
+    p := 0;
+    WHILE p < cMods[g].nprocs DO
+      WS("static void f"); CI(g); Files.WriteByte(cOut, ORD('_')); CI(p); CS("(VM *vm);");
+      INC(p)
+    END;
+    INC(g)
+  END;
+  (* per-module proc tables *)
+  g := 0;
+  WHILE g < nCMod DO
+    WS("static ProcFn tab"); CI(g); WS("[] = { ");
+    p := 0;
+    WHILE p < cMods[g].nprocs DO
+      IF p > 0 THEN WS(", ") END;
+      WS("f"); CI(g); Files.WriteByte(cOut, ORD('_')); CI(p);
+      INC(p)
+    END;
+    CS(" };");
+    INC(g)
+  END;
+  WS("static ProcFn *procTab[] = { ");
+  g := 0;
+  WHILE g < nCMod DO
+    IF g > 0 THEN WS(", ") END;
+    WS("tab"); CI(g);
+    INC(g)
+  END;
+  CS(" };");
+  (* function bodies *)
+  g := 0;
+  WHILE g < nCMod DO EmitModuleBodies(g); INC(g) END;
+  (* main *)
+  CS("int main(int argc, char **argv) {");
+  IF cEmbed THEN
+    CS("  (void)argc;");
+    CS("#ifdef _WIN32");
+    CS("  _setmode(_fileno(stdout), _O_BINARY);");
+    CS("  _setmode(_fileno(stdin), _O_BINARY);");
+    CS("#endif");
+    CS("  initBasicTypes();");
+    CS("  if (setjmp(obJmp)) return 1;");
+    CS("  VM *vm = vmLoadMem(obc_embed, sizeof obc_embed, ""."");");
+    CS("  vmSetArgs(argc - 1, argv + 1);");
+  ELSE
+    CS("  if (argc < 2) { fprintf(stderr, ""usage: %s <file.obc> [args...]\n"", argv[0]); return 2; }");
+    CS("#ifdef _WIN32");
+    CS("  _setmode(_fileno(stdout), _O_BINARY);");
+    CS("  _setmode(_fileno(stdin), _O_BINARY);");
+    CS("#endif");
+    CS("  initBasicTypes();");
+    CS("  if (setjmp(obJmp)) return 1;");
+    CS("  VM *vm = vmLoad(argv[1]);");
+    CS("  vmSetArgs(argc - 2, argv + 2);");
+  END;
+  CS("  rtEnterBody(vm);");
+  CS("  while (vm->running && vm->fp > 0) {");
+  CS("    Frame *fr = &vm->frames[vm->fp - 1];");
+  CS("    procTab[fr->mod][fr->proc](vm);");
+  CS("  }");
+  CS("  fflush(stdout);");
+  CS("  return vm->haltCode;");
+  CS("}");
+  Files.Close(cOut)
+END EmitC;
+
+VAR bodyIdx, i, dot, k: INTEGER;
     a1: ARRAY 600 OF CHAR;
     haveOut: BOOLEAN;
 BEGIN
   IF SYSTEM.ARGC < 1 THEN
-    Out.String("usage: OC <file.Mod> [-o <file.obc>]"); Out.Ln; SYSTEM.EXIT(2)
+    Out.String("usage: OC <file.Mod> [-c] [--embed] [-o <out.obc|out.c>]"); Out.Ln; SYSTEM.EXIT(2)
   END;
-  SYSTEM.ARGV(0, inPath);
-  haveOut := FALSE;
-  IF SYSTEM.ARGC >= 3 THEN
-    SYSTEM.ARGV(1, a1);
+  cMode := FALSE; cEmbed := FALSE; haveOut := FALSE; inPath[0] := 0X;
+  k := 0;
+  WHILE k < SYSTEM.ARGC DO
+    SYSTEM.ARGV(k, a1);
     IF NameEqS(a1, "-o") THEN
-      SYSTEM.ARGV(2, outPath);
-      haveOut := TRUE
-    END
+      INC(k); SYSTEM.ARGV(k, outPath); haveOut := TRUE
+    ELSIF NameEqS(a1, "-c") OR NameEqS(a1, "--c") THEN
+      cMode := TRUE
+    ELSIF NameEqS(a1, "-e") OR NameEqS(a1, "--embed") THEN
+      cEmbed := TRUE
+    ELSE
+      CopyStr(a1, inPath)
+    END;
+    INC(k)
+  END;
+  IF inPath[0] = 0X THEN
+    Out.String("OC: no input file"); Out.Ln; SYSTEM.EXIT(2)
   END;
   IF ~haveOut THEN
     CopyStr(inPath, outPath);
@@ -3185,7 +3766,7 @@ BEGIN
     dot := StrLenA(outPath) - 1;
     WHILE (dot >= 0) & (outPath[dot] # '.') & (outPath[dot] # '/') & (outPath[dot] # '\') DO DEC(dot) END;
     IF (dot >= 0) & (outPath[dot] = '.') THEN outPath[dot] := 0X END;
-    AppendStr(outPath, ".obc")
+    IF cMode THEN AppendStr(outPath, ".c") ELSE AppendStr(outPath, ".obc") END
   END;
   (* dir of input *)
   CopyStr(".", inDir);
@@ -3232,13 +3813,31 @@ BEGIN
   END;
   Expect(S_DOT);
 
-  outF := Files.Create(outPath);
-  IF outF = NIL THEN Out.String("OC: cannot write "); Out.String(outPath); Out.Ln; SYSTEM.EXIT(1) END;
-  WriteModule();
-  Files.Close(outF);
-  Out.String(inPath); Out.String(" -> "); Out.String(outPath);
-  Out.String(" ("); Out.Int(nprocs, 0); Out.String(" procs, ");
-  Out.Int(ntypes, 0); Out.String(" types, ");
-  Out.Int(globalSize, 0); Out.String(" globals, ");
-  Out.Int(nstrings, 0); Out.String(" strings)"); Out.Ln
+  IF cMode THEN
+    (* write the .obc next to the .c output, then unroll it to C *)
+    CopyStr(outPath, obcPath);
+    dot := StrLenA(obcPath) - 1;
+    WHILE (dot >= 0) & (obcPath[dot] # '.') & (obcPath[dot] # '/') & (obcPath[dot] # '\') DO DEC(dot) END;
+    IF (dot >= 0) & (obcPath[dot] = '.') THEN obcPath[dot] := 0X END;
+    AppendStr(obcPath, ".obc");
+    outF := Files.Create(obcPath);
+    IF outF = NIL THEN Out.String("OC: cannot write "); Out.String(obcPath); Out.Ln; SYSTEM.EXIT(1) END;
+    WriteModule();
+    Files.Close(outF);
+    EmitC(obcPath, outPath);
+    Out.String(inPath); Out.String(" -> "); Out.String(outPath);
+    Out.String(" (C, "); Out.Int(nCMod, 0); Out.String(" modules, ");
+    Out.Int(nprocs, 0); Out.String(" procs, ");
+    Out.Int(ntypes, 0); Out.String(" types)"); Out.Ln
+  ELSE
+    outF := Files.Create(outPath);
+    IF outF = NIL THEN Out.String("OC: cannot write "); Out.String(outPath); Out.Ln; SYSTEM.EXIT(1) END;
+    WriteModule();
+    Files.Close(outF);
+    Out.String(inPath); Out.String(" -> "); Out.String(outPath);
+    Out.String(" ("); Out.Int(nprocs, 0); Out.String(" procs, ");
+    Out.Int(ntypes, 0); Out.String(" types, ");
+    Out.Int(globalSize, 0); Out.String(" globals, ");
+    Out.Int(nstrings, 0); Out.String(" strings)"); Out.Ln
+  END
 END OC.

@@ -146,3 +146,9 @@
   - `module.c` : nouveau `obPropLong(key, dflt)` + `obParseSize()` (suffixes K/M/G).
   - `selfhost/VM.Mod` : `HEAPSIZE` ramené à **1M cellules (8 Mo)** (tableau fixe, compile-time ; 4M était trop lourd à chaque démarrage). Pour un tas VM.Mod dynamique il faudrait `NEW(p, n)` — candidat futur.
   - vérifié : défaut 8192 + croissance (Small 100k ok) ; `oberon.prop` heap=300000 dans CWD ok ; prop dans $OBERON_HOME ok ; `OBERON_HEAP=2M` ok et prioritaire sur le prop.
+- **29/11 — GROUPE C TERMINÉ : backend C dans OC.Mod, auto-compilation NATIVE atteinte 🎉🎉** :
+  - OC.Mod a maintenant un **émetteur C** (port fidèle de ob2c.c, ~600 lignes Oberon) : `obvm OC.obc X.Mod -c -o X.c` (option `--embed` pour embarquer le .obc → exe autonome). Le bytecode reste l'IR : OC parse → écrit le .obc → le déplie en C (une fonction par proc, goto, procTab, main vmLoad/vmLoadMem).
+  - sweep `tests/oc_c_sweep.sh` : **31/31 PASS-OCC** (OC -c → gcc → run == attendu, tous exemples dont imports/closures/SQLite).
+  - **POINT FIXE C** : `obvm OC.obc OC.Mod -c -o OC.c` (4,4 Mo, 119 procs) → gcc → `oc2.exe` (compilateur natif 100 % Oberon) → `oc2.exe OC.obc OC.Mod -c -o OC.c` → `cmp` **identique** ; oc2 recompile Primes byte-identique au stage-0.
+  - `run_tests.sh` : nouvelle phase **PASS-OCC** par exemple.
+  - bugs lexer corrigés (ne pas régresser) : l'échappement `""` dans les chaînes avait un double `adv()` qui sautait un caractère — aucun code existant ne l'utilisait, révélé par les chaînes C émises : fix dans `lexer.c` (1 adv) et `OCS.Mod` (1 Adv). Pièges OC.Mod : `NEW` sur champ de record indexé ne pose pas la valeur (utiliser une variable temporaire) ; `LEN` sur champ tableau d'un param VAR record voit nil (utiliser un tableau global de StrRef, `cPaths`) ; `INC(j,k)` interdit (constante seulement) ; `i` d'index doit être INTEGER (pas LONGINT) ; chaînes = guillemets `"` avec `""` comme échappement (pas de `\n`, pas de `'` comme délimiteur).

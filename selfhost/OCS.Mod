@@ -306,7 +306,7 @@ BEGIN
       c2 := Files.ReadByte(f);
       IF c2 = 34 THEN (* "" = guillemet littéral *)
         IF slen < 4095 THEN sval[slen] := '"'; INC(slen) END;
-        Adv; Adv
+        Adv (* ch = 1er guillemet, c2 = 2e : un Adv suffit *)
       ELSE
         UnGet(c2); Adv;   (* fermante *)
         sval[slen] := 0X; sym := S_STRING; RETURN

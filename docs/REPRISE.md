@@ -11,9 +11,9 @@ plus VM réécrite en Oberon **en threaded code**, et **auto-hébergement attein
 ~2900 lignes, 103 procs)** émet des `.obc` **octet-identiques** au stage-0 C sur les 31 exemples,
 **et OC.Mod se compile lui-même : OC.obc → OC2.obc → OC3.obc, point fixe byte-identique** 🎉
 (`obvm OC.obc OC.Mod -o OC2.obc`, `cmp OC.obc OC2.obc`).
-**Tests : 181/181** (28/11 soir) = 30 exemples × 5 moteurs (obvm C, natif ob2c+gcc,
-**natif ob2c `--embed` autonome sans .obc**, VM.Mod sur obvm, VM.Mod natif)
-+ phases **PASS-OC** (cmp du .obc produit par OC.Mod vs stage-0).
+**Tests : 217/217** (29/11) = 31 exemples × 6 phases (obvm C, natif ob2c+gcc,
+natif ob2c `--embed` autonome, **natif OC `-c` (PASS-OCC)**, VM.Mod sur obvm,
+VM.Mod natif) + phases **PASS-OC** (cmp du .obc produit par OC.Mod vs stage-0).
 Dont `SqlDemo.Mod` (SQLite via **FFI pur Oberon** : `lib/Sqlite.Mod` au-dessus de
 `SYSTEM.CALLC/LOADLIB/SYMBOL` ids 80–89, glue C `src/ffi_glue.c`, DLL `sqlite3.dll` chargée à
 l'exécution). Sémantique : le body de chaque module chargé tourne au démarrage (dépendances
@@ -111,13 +111,11 @@ module `SYSTEM`
 (BAND/BOR/BXOR/BNOT/LSH/ROT/BIT/ARGC/ARGV/TICKS/EXIT, casts L2I/REALBITS/BITSREAL/I2REAL),
 superinstruction `OP_JUMPTABLE` pour les `CASE` denses.
 
-## Prochaine étape — **groupe C : backend C dans OC.Mod** (OC.Mod → bytecode ✅ fait)
+## Prochaine étape — ✅ **groupe C terminé le 29/11 : OC.Mod émet du C, point fixe natif atteint**
 
-1. OC.Mod émettant du **C** à la place du bytecode (pattern `ob2c` : une fonction C par proc,
-   runtime `rt.c` partagé) → auto-compilation native : `oc.obc → oc.c → gcc → oc2.exe`,
-   puis `oc2.exe` se recompile lui-même, `diff` des .c
-2. `bootstrap/tests/expected/` comme banc de régression complet
-3. `SYSTEM.VAL/ADR/GET/PUT` seulement si besoin réel (sinon PROCV/PROCC suffisent)
+`obvm OC.obc X.Mod -c [-e|--embed] -o X.c` → `gcc -O2 -Isrc X.c src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm`.
+**Point fixe C vérifié** : `obvm OC.obc OC.Mod -c -o OC.c` → gcc → `oc2.exe` → `oc2.exe OC.obc OC.Mod -c -o OC.c` → `cmp` identique ; oc2 recompile Primes byte-identique. Phase `PASS-OCC` dans run_tests.sh (31 exemples). `--embed` OC fonctionne (exe autonome sans .obc).
+Reste optionnel : `SYSTEM.VAL/ADR/GET/PUT` seulement si besoin réel ; superinstructions côté VM.Mod.
 
 Pièges OC.Mod (ne pas régresser) : **jamais de champ tableau inline de record (t.name) passé
 en param open array** — les `name` sont des `StrRef = POINTER TO ARRAY … OF CHAR` ; `&`/`OR`

@@ -53,11 +53,11 @@ autonome, `VM.Mod` sur obvm, `VM.Mod` natif, + phases PASS-OC). Voir
 - [x] **Auto-compilation (point fixe)** : `obvm OC.obc OC.Mod -o OC2.obc` (OC2 dans `selfhost/` pour trouver OCS.obc), puis OC2→OC3, `cmp OC.obc OC3.obc` **identique** 🎉
 - [x] Branché dans la suite de tests (phase `PASS-OC` ×31) → **151/151**
 
-### C. Backend C dans OC.Mod (l'étape 6 finale)
+### C. Backend C dans OC.Mod — ✅ terminé le 29/11, point fixe natif atteint 🎉
 
-- [ ] Émettre du C à la place du bytecode (pattern `ob2c` : une fonction C par proc, `goto`, `procTab`, `main` embarqué, runtime `rt.c`)
-- [ ] Test ultime : OC.Mod se compile lui-même — `oc.c` → gcc → `oc2` → `oc2.c` ; `diff oc.c oc2.c`
-- [ ] `bootstrap/tests/expected/` comme banc de régression complet
+- [x] Émettre du C (bytecode = IR, déplié en C : une fonction par proc, `goto`, `procTab`, `main` vmLoad/vmLoadMem) — `OC.Mod -c -o X.c`, option `--embed` — phase `PASS-OCC` (31/31) + sweep `tests/oc_c_sweep.sh`
+- [x] Test ultime : `obvm OC.obc OC.Mod -c -o OC.c` → gcc → `oc2.exe` → `oc2.exe OC.obc OC.Mod -c -o OC.c` → `cmp` **identique** ; oc2 recompile Primes byte-identique au stage-0
+- [x] `bootstrap/tests/expected/` comme banc de régression complet (6 phases × 31 exemples)
 
 ## 🔌 FFI / accès C et SGBDR
 
