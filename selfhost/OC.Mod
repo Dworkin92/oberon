@@ -52,7 +52,7 @@ CONST
   B_SYS_L2I=51; B_SYS_REALBITS=52; B_SYS_BITSREAL=53; B_SYS_I2REAL=54;
   B_FFI_CALLC=80; B_FFI_LOADLIB=81; B_FFI_SYMBOL=82; B_FFI_FREELIB=83;
   B_FFI_CSTR=84; B_FFI_STR=85; B_FFI_MALLOC=86; B_FFI_FREE=87; B_FFI_PEEK=88; B_FFI_POKE=89;
-  B_FFI_GETENV=90; B_FFI_EXEPATH=91; B_BYTECHK=92; B_PACK=93; B_UNPK=94;
+  B_FFI_GETENV=90; B_FFI_EXEPATH=91; B_BYTECHK=92; B_PACK=93; B_UNPK=94; B_FFI_CALLCA=95;
 
   M_VAL=0; M_ADDR=1; M_VARARG=2;
 
@@ -867,6 +867,8 @@ BEGIN
   t1[0] := typeInt;
   o := MkBuiltinProc("I2REAL", B_SYS_I2REAL, 1, t1, z1g); o.typ := typeReal; AppendMember(mh, mt, o);
   o := MkBuiltinProc("CALLC", B_FFI_CALLC, 10, t10, z10); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t3[0] := typeLongint; t3[1] := typeInt; t3[2] := typeLongint;
+  o := MkBuiltinProc("CALLCA", B_FFI_CALLCA, 3, t3, z3); o.typ := typeLongint; AppendMember(mh, mt, o);
   t1[0] := typeCharArrayAny;
   o := MkBuiltinProc("LOADLIB", B_FFI_LOADLIB, 1, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
   t2[0] := typeLongint; t2[1] := typeCharArrayAny;

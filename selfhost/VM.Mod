@@ -57,6 +57,7 @@ CONST
   B_FFI_CSTR = 84; B_FFI_STR = 85; B_FFI_MALLOC = 86; B_FFI_FREE = 87; B_FFI_PEEK = 88; B_FFI_POKE = 89;
   B_FFI_GETENV = 90; B_FFI_EXEPATH = 91;
   B_BYTECHK = 92; B_PACK = 93; B_UNPK = 94;  (* Oberon-07 BYTE check, PACK/UNPK *)
+  B_FFI_CALLCA = 95;  (* CALLCA(fn, n, argsPtr) *)
 
   (* --- type kinds (bootstrap/src/model.h) --- *)
   TK_ARRAY = 7; TK_RECORD = 8; TK_POINTER = 9; TK_LONGINT = 10; TK_PROC = 11; TK_BYTE = 12;
@@ -627,6 +628,7 @@ BEGIN
   | 82, 85, 89, 90: RETURN 2           (* SYMBOL/STR/POKE/GETENV *)
   | 92: RETURN 1                        (* BYTECHK *)
   | 93, 94: RETURN 2                    (* PACK, UNPK *)
+  | 95: RETURN 3                        (* CALLCA(fn, n, argsPtr) *)
   ELSE RETURN 0 (* 4, 47, 49 *)
   END
 END;
@@ -636,7 +638,7 @@ BEGIN
   CASE id OF
     20, 21, 23, 25, 27, 28, 29, 31, 32,
     40, 41, 42, 43, 44, 45, 46, 47, 49, 51, 52, 53, 54,
-    80, 81, 82, 84, 86, 88, 90, 91, 92: RETURN 1  (* FFI with result; 92 = BYTECHK *)
+    80, 81, 82, 84, 86, 88, 90, 91, 92, 95: RETURN 1  (* FFI with result; 92 = BYTECHK, 95 = CALLCA *)
   ELSE RETURN 0
   END
 END;
@@ -748,6 +750,7 @@ BEGIN
   | 52: stack[base] := SYSTEM.REALBITS(SYSTEM.BITSREAL(stack[base]))            (* SYSTEM.REALBITS *)
   | 53: stack[base] := SYSTEM.REALBITS(SYSTEM.BITSREAL(stack[base]))            (* SYSTEM.BITSREAL *)
   | 54: stack[base] := SYSTEM.REALBITS(SYSTEM.I2REAL(SYSTEM.L2I(stack[base])))  (* SYSTEM.I2REAL *)
+  | 95: stack[base] := SYSTEM.CALLCA(stack[base], SYSTEM.L2I(stack[base+1]), stack[base+2])  (* FFI CALLCA *)
   | 92: (* BYTECHK(v): range 0..255, value passes through *)
       v := stack[base];
       IF (v < 0) OR (v > 255) THEN msgbuf := "BYTE value out of range 0..255"; Fatal END;

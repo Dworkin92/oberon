@@ -158,3 +158,8 @@
   - Porté partout : model/parser/rt/module/obdis (stage-0), VM.Mod (consts, tables, CallBuiltin), OC.Mod (consts, TypeAssignable, InstallPredefined, PredefinedStatement, EmitByteCheck, LoadObc) — OC émet du .obc byte-identique sur le nouvel exemple `BytePack.Mod`.
   - `BytePack.Mod` ajouté aux 6 phases de run_tests.sh + oc_c_sweep.sh.
   - note : PACK/UNPK du report concernent les REAL (mantisse/exposant), PAS l'alignement des champs de record — Oberon-07 ne prévoit aucun packing de record (les champs sont en cellules) ; pour du binaire portable, écrire champ par champ avec Files (déjà en place).
+- **29/11 (soir tard) — FFI : limite des 8 args levée, 100 % portable** :
+  - `ffi_glue.c` : prototypes C générés `F0..F32` (l'ABI — registres+pile — est géré par le compilateur C, donc portable x64-Windows / x64-macOS SysV / ARM64 sans aucun asm) + nouveau builtin **`CALLCA(fn, n, argsPtr)`** (id 95) : `n` (0..32) args lus dans un tableau int64 pointé (MALLOC + POKE). `CALLC(fn, n, a0..a7)` inchangé (compat, max 8).
+  - Porté dans VM.Mod (const, tables, CallBuiltin → SYSTEM.CALLCA) et OC.Mod (const + module SYSTEM).
+  - test `tests/out/ffi/FfiArgs.Mod` + `ffitest.dll` (gcc -shared, `sum20` à 20 args) : `CALLC` 8 args → 12345678, `CALLCA` 20 args → 210, identique sur obvm / VM.Mod / OC-obc ; OC byte-identique. (DLL chargée par chemin absolu — LoadLibraryA n'a pas trouvé le chemin relatif.)
+  - Portabilité : le chargement dynamique (LoadLibraryA/GetProcAddress) reste Windows-only dans ffi_glue.c — pour macOS/Linux il faudra un #ifdef (dlopen/dlsym, .dylib/.so) ; le reste (bytecode, VM, OC) est déjà portable. Note Mac x64 = ABI SysV (RDI/RSI/…) ≠ Windows (RCX/RDX/…) : géré gratuitement par les prototypes C.

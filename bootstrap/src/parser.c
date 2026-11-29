@@ -27,7 +27,8 @@ enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
        B_FFI_CALLC = 80, B_FFI_LOADLIB, B_FFI_SYMBOL, B_FFI_FREELIB,
        B_FFI_CSTR, B_FFI_STR, B_FFI_MALLOC, B_FFI_FREE, B_FFI_PEEK, B_FFI_POKE,
        B_FFI_GETENV = 90, B_FFI_EXEPATH,
-       B_BYTECHK = 92, B_PACK, B_UNPK }; /* Oberon-07 BYTE range check + PACK/UNPK (append-only) */
+       B_BYTECHK = 92, B_PACK, B_UNPK, /* Oberon-07 BYTE range check + PACK/UNPK (append-only) */
+       B_FFI_CALLCA = 95 }; /* CALLCA(fn, n, argsPtr): args via tableau int64 (append-only) */
 
 #define M_VAL 0
 #define M_ADDR 1
@@ -265,6 +266,9 @@ static void makeBuiltinModules(void) {
     Type *callcT[10] = {typeLongint, typeInt, typeLongint, typeLongint, typeLongint,
                         typeLongint, typeLongint, typeLongint, typeLongint, typeLongint};
     *st = mkBuiltinProc("CALLC", B_FFI_CALLC, 10, z10, callcT); (*st)->type = typeLongint; st = &(*st)->next; }
+  { Type *caT[3] = {typeLongint, typeInt, typeLongint};
+    int caV[3] = {0, 0, 0};
+    *st = mkBuiltinProc("CALLCA", B_FFI_CALLCA, 3, caV, caT); (*st)->type = typeLongint; st = &(*st)->next; }
   *st = mkBuiltinProc("LOADLIB", B_FFI_LOADLIB, 1, zv, (Type *[]){typeCharArrayAny}); (*st)->type = typeLongint; st = &(*st)->next;
   *st = mkBuiltinProc("SYMBOL", B_FFI_SYMBOL, 2, zv, (Type *[]){typeLongint, typeCharArrayAny}); (*st)->type = typeLongint; st = &(*st)->next;
   *st = mkBuiltinProc("FREELIB", B_FFI_FREELIB, 1, zv, (Type *[]){typeLongint}); st = &(*st)->next;

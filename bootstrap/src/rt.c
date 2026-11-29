@@ -806,6 +806,7 @@ int builtinHasResult(int id) {
     case 51: case 52: case 53: case 54:
     case 80: case 81: case 82: case 84: case 86: case 88: case 90: case 91: /* FFI w/ result */
     case 92: /* BYTECHK: 1 param, 1 result (value passes through, range-checked) */
+    case 95: /* CALLCA */
       return 1;
   }
   return 0;
@@ -833,6 +834,7 @@ int builtinNparams(int id) {
     case 82: case 85: case 89: case 90: return 2;         /* SYMBOL/STR/POKE/GETENV */
     case 92: return 1;            /* BYTECHK(v) */
     case 93: case 94: return 2;   /* PACK(x, n), UNPK(x, n) */
+    case 95: return 3;            /* CALLCA(fn, n, argsPtr) */
     /* 47 (ARGC), 49 (TICKS): 0 params -> default */
   }
   return 0;

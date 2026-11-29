@@ -261,6 +261,11 @@ PROCEDURE CALLC(fn: LONGINT; n: INTEGER; a0, a1, ..., a7: LONGINT): LONGINT;
                               (* appelle le pointeur de fonction C fn avec n (0..8) args 64 bits ;
                                  retour dans RAX.  Args flottants/retour double NON supportés
                                  (XMM) : prevoir un wrapper C mince pour ces fonctions. *)
+PROCEDURE CALLCA(fn: LONGINT; n: INTEGER; argsPtr: LONGINT): LONGINT;
+                              (* idem mais n (0..32) args lus dans le tableau int64 pointé par
+                                 argsPtr (ex. p := MALLOC(8*n); POKE(p+8*i, val)) — lève la
+                                 limite des 8 arguments. Prototypes C internes F0..F32 :
+                                 100 % portable (l'ABI est gérée par le compilateur C). *)
 PROCEDURE LOADLIB(path: ARRAY OF CHAR): LONGINT;   (* LoadLibraryA ; 0 si echec *)
 PROCEDURE SYMBOL(lib: LONGINT; name: ARRAY OF CHAR): LONGINT;  (* GetProcAddress ; adresse ou 0 *)
 PROCEDURE FREELIB(lib: LONGINT);
@@ -279,10 +284,12 @@ les DLL sont chargées **à l'exécution**, aucun link statique). Exemple comple
 le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances d'abord.
 
 **Restrictions du FFI** :
-- `CALLC` : max **8 arguments**, tous entiers/pointeurs 64 bits (registres RCX/RDX/R8/R9 puis
-  pile, retour dans RAX). **Pas de flottants** (ils passent en XMM sur x64) : pour une fonction
-  C avec args/retour `double`, écrire un wrapper C mince (ex. dans `ffi_glue.c`) ;
-  idem structs retournées par valeur.
+- `CALLC` : max **8 arguments** ; `CALLCA` : max **32 arguments** (via tableau), tous
+  entiers/pointeurs 64 bits (le compilateur C génère l'appel ABI correct pour la cible :
+  registres puis pile, retour dans RAX — portable x64/ARM64/macOS). **Pas de flottants**
+  (ils passent en XMM sur x64) : pour une fonction C avec args/retour `double`, écrire un
+  wrapper C mince (ex. dans `ffi_glue.c`) ou passer par un pointeur de sortie
+  (`MALLOC`/`POKE`/`PEEK` + `BITSREAL`) ; idem structs retournées par valeur.
 - **Pas de callback C→Oberon** : la fonction C appelée ne doit pas rappeler dans la VM
   (pas de réentrance). Choisir des API sans callback (ex. boucle `prepare/step` de SQLite
   plutôt que `sqlite3_exec` avec callback).
