@@ -42,30 +42,36 @@ oberon/
   README.md  journal.md  TODO.md          docs de haut niveau
   docs/REPRISE.md (ce fichier)  LANGAGE.md (référence du dialecte)  AUTOHEBERGEMENT.md (vision)
   docs/FFI.md (accès librairies C depuis Oberon : SYSTEM 80–95, exemples, portabilité)
-  docs/INSTALL.md (pré-requis, build.sh, install OBERON_HOME/OBERON_PATH, commandes obc/obvm/obdis/ob2c/OC/VM, oberon.prop)
-  lib/            bibliothèque : MathLib.Mod, Strings.Mod (+ .obc recompilés par les tests)
-  bootstrap/      stage-0 100 % C : src/ (obc obvm obdis ob2c, runtime rt.[ch] partagé),
-                  build.sh, Makefile, examples/ (22 .Mod), tests/run_tests.sh + expected/
-                  binaires : obc.exe obvm.exe obdis.exe ob2c.exe
-  selfhost/       VM.Mod (~700 lignes, la VM en Oberon) + VM.obc (recompilé par run_tests.sh)
+  docs/INSTALL.md (pré-requis, make/build.cmd, install OBERON_HOME/OBERON_PATH, commandes build/bin/*, oberon.prop)
+  Makefile        build racine (Linux/MSYS2) ; build.cmd = idem Windows (cmd.exe)
+  build/          OBERON_HOME local produit par make/build.cmd : bin/ (obc obvm obdis ob2c obcc obcvm),
+                  lib/ (liboberon.dll/.so + modules .obc + OCS.obc [+ sqlite3.dll]), include/*.h, gen/ obj/
+  lib/            bibliothèque : MathLib.Mod, Strings.Mod, Sqlite.Mod (+ .obc recompilés par les tests)
+  bootstrap/      stage-0 100 % C, sources seules : src/ (obc obvm obdis ob2c, runtime rt.[ch] + ffi_glue.c),
+                  examples/ (33 .Mod), tests/run_tests.sh + oc_c_sweep.sh + expected/
+  selfhost/       VM.Mod, OC.Mod, OCS.Mod (recompilés par make/build.cmd et run_tests.sh)
 ```
 
 ## Commandes essentielles (toutes depuis `bootstrap/`)
 
 ```sh
-./build.sh                          # build/bin (outils linkés sur liboberon.dll) + build/lib + build/include
-                                     # -> build/lib/liboberon.dll (runtime partagé) ; penser à ajouter
-                                     #    build/lib au PATH pour que les exe trouvent la DLL au run
-./tests/run_tests.sh                # 224/224 attendu ; « passed: 224  failed: 0 » (lent : lancer en arrière-plan)
-build/bin/obc.exe examples/Hello.Mod        # compile (.obc à côté du .Mod ; imports compilés aussi)
-build/bin/obvm.exe examples/Hello.obc       # exécute sur la VM C
-build/bin/obdis.exe examples/Hello.obc      # désassemble
-build/bin/obvm.exe ../selfhost/VM.obc examples/Hello.obc   # exécute via VM.Mod (Oberon) sur obvm
-# natif : build/bin/ob2c.exe examples/Hello.obc -o /tmp/H.c && gcc -O2 -Ibuild/include -o /tmp/h /tmp/H.c \
-#          -Lbuild/lib -loberon -lm && /tmp/h examples/Hello.obc     (runtime = liboberon.dll)
+# depuis la RACINE du projet :
+make                                # Linux/MSYS2 (Makefile racine) ; sous Windows pur : build.cmd
+                                    # -> build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} + build/lib + build/include
+                                    # build/lib/liboberon.dll : penser à ajouter build/lib au PATH (Windows)
+cd bootstrap
+./tests/run_tests.sh                # 322/322 attendu ; « passed: 322  failed: 0 » (lent : arrière-plan)
+../build/bin/obc examples/Hello.Mod        # compile (.obc à côté du .Mod ; imports compilés aussi)
+../build/bin/obvm examples/Hello.obc       # exécute sur la VM C
+../build/bin/obdis examples/Hello.obc      # désassemble
+../build/bin/obvm ../selfhost/VM.obc examples/Hello.obc   # VM.Mod (Oberon) sur obvm
+../build/bin/obcvm examples/Hello.obc      # VM.Mod compilée natif embarqué (build auto)
+../build/bin/obcc examples/Hello.Mod -o /tmp/H.obc         # compilateur Oberon natif embarqué (point fixe)
+# natif : ../build/bin/ob2c examples/Hello.obc -o /tmp/H.c && gcc -O2 -I../build/include -o /tmp/h /tmp/H.c \
+#          -L../build/lib -loberon -lm && /tmp/h examples/Hello.obc     (runtime = liboberon)
 # natif autonome (--embed : le .obc est embarqué dans le C, plus besoin du fichier) :
-#   build/bin/ob2c.exe examples/Hello.obc --embed -o /tmp/H.c && gcc -O2 -Ibuild/include -o /tmp/h /tmp/H.c \
-#     -Lbuild/lib -loberon -lm && /tmp/h   # sans .obc !
+#   ../build/bin/ob2c examples/Hello.obc --embed -o /tmp/H.c && gcc -O2 -I../build/include -o /tmp/h /tmp/H.c \
+#     -L../build/lib -loberon -lm && /tmp/h   # sans .obc !
 ```
 
 Recherche des imports (dans obc, obvm, ob2c **et** VM.Mod) — premier trouvé gagne :

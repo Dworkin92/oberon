@@ -9,6 +9,13 @@ extensions marquées **(ext)**.
 - Les mots-clés sont en **majuscules** et sensibles à la casse (conforme au
   rapport Oberon). Les identificateurs sont sensibles à la casse.
 
+**Note importante** : la syntaxe qui suit est exprimée en EBNF. En EBNF :
+
+- `{ expression }` : indique 0 ou + `expression`.
+- `[ expression ]` : signifie 0 ou 1 `expression`.
+- une règle de production commence toujour par : `token =`
+- une règle de production se termine toujours par un `.`
+
 ---
 
 ## 1. Structure d'un module
@@ -38,8 +45,8 @@ chaîne est accepté comme `ARRAY OF CHAR` (paramètre valeur). Exemple :
 `examples/OpenArr.Mod`, et `MathLib.SumArr*(a: ARRAY OF INTEGER)` appelé depuis
 un autre module (`UseMath.Mod`).
 
-- `*` après un nom = **exporté** (visible des modules qui importent).
-- Le corps `BEGIN ... END` est exécuté au chargement du module (proc 0 du bytecode).
+- `*` après un identifiant = identifiant **exporté** (visible des modules qui importent).
+- Le corps `BEGIN ... END M.` est exécuté au chargement du module (proc 0 du bytecode).
 - **Procédures fonction (ext)** : `PROCEDURE F(x: INTEGER): INTEGER; ... RETURN expr END F;`
   (dans Oberon-07 strict, `RETURN` n'a pas d'expression).
 - **`FORWARD`** (Oberon-07) : `PROCEDURE P(x: INTEGER); FORWARD;` réserve la signature ;

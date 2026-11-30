@@ -32,17 +32,20 @@ virtuelle** (`obvm`).
      AUTOHEBERGEMENT.md     feuille de route : VM/compilateur auto-hébergés en Oberon
      FFI.md                 accès aux librairies C (SYSTEM 80–95), exemples, portabilité
      INSTALL.md             pré-requis, build, installation OBERON_HOME, manuel des commandes
-   lib/                     bibliothèque de modules réutilisables (MathLib, Strings, ...)
-   bootstrap/               stage-0 : la chaîne d'outils 100 % C
+   Makefile                 build racine (Linux / MSYS2) ; build.cmd = idem pour Windows (cmd.exe)
+   build/                   OBERON_HOME local, produit par make / build.cmd :
+     bin/                   obc obvm obdis ob2c (bootstrap C) + obcc obcvm (compilateur/VM
+                            écrits en Oberon, compilés natif gcc en mode --embed)
+     lib/                   liboberon.dll/.so runtime partagé (+ .dll.a) + [sqlite3.dll]
+                            + modules lib/ précompilés (.Mod/.obc) + OCS.obc
+     include/               headers publics pour compiler le C généré (-Ibuild/include)
+     gen/ obj/              C généré (obcc/obcvm) et .o intermédiaires
+   lib/                     bibliothèque de modules réutilisables (MathLib, Strings, Sqlite, ...)
+   bootstrap/               stage-0 : la chaîne d'outils 100 % C (sources uniquement)
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]
-                            + ffi_glue.c (FFI SYSTEM ids 80–89 : LOADLIB/SYMBOL/CALLC/...)
-     build/                 OBERON_HOME local : build/bin (exécutables),
-                            build/lib (liboberon.dll runtime partagé + [sqlite3.dll] + modules .Mod/.obc),
-                            build/include (headers publics pour le C généré)
-     build.sh, Makefile
+                            + ffi_glue.c (FFI SYSTEM ids 80–95 : LOADLIB/SYMBOL/CALLC/...)
      examples/              programmes de démo (.Mod)
-     tests/                 run_tests.sh + sorties de référence (VM, C natif, VM.Mod)
-     obc.exe obvm.exe obdis.exe ob2c.exe
+     tests/                 run_tests.sh + oc_c_sweep.sh + sorties de référence
    selfhost/
      VM.Mod                 la VM écrite en Oberon (étape 4), compilée par bootstrap/obc
 ```
@@ -99,12 +102,11 @@ Benchmark `bootstrap/examples/Bench.Mod` (boucle arithmétique 20M itérations, 
 ## Construction
 
 ```sh
-cd bootstrap && ./build.sh         # ou: make (dans bootstrap/)
-# -> binaires dans build/bin/ (obc obvm obdis ob2c) et dans build/lib/ : liboberon.dll
-#    (runtime partage, sur le PATH), lib precompilee, + sqlite3.dll si presente dans
-#    C:\Local\Tools\sqlite3.  build/ = notre OBERON_HOME local ; installation
-#    finale visee : $OBERON_HOME/bin + $OBERON_HOME/lib + $OBERON_HOME/include.
-./bootstrap/tests/run_tests.sh     # depuis la racine : compile et exécute tous les exemples (VM + C natif + VM.Mod)
+make               # Linux / MSYS2 (Makefile racine) — ou build.cmd sous Windows (cmd.exe)
+# -> build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} + build/lib (liboberon + modules + OCS.obc
+#    [+ sqlite3.dll]) + build/include/*.h.  build/ = notre OBERON_HOME local.
+./bootstrap/tests/run_tests.sh     # depuis bootstrap/ : 322 tests (VM, C natif, embarqué,
+                                   # OC.Mod, VM.Mod, obcc, obcvm)
 ```
 
 ## Variables d'environnement (installation)

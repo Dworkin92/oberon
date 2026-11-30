@@ -3,28 +3,31 @@
 # usage: tests/oc_c_sweep.sh   (from bootstrap/)
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
-WINROOT=$(echo "$ROOT" | sed 's|^/\([a-zA-Z]\)/|\U\1:/|')
+PROOT=$(cd .. && pwd)
+BIN=$PROOT/build/bin
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=.exe;; *) EXE=;; esac
+WINROOT=$(echo "$PROOT" | sed 's|^/\([a-zA-Z]\)/|\U\1:/|')
 CC=gcc
 if [ -x "/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe" ]; then CC="/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe"; fi
 export OBERON_HOME="$WINROOT/build"
-export PATH="$ROOT/build/lib:$PATH"   # liboberon.dll found at runtime by native exes
-INC="-Ibuild/include"
-RTLIB="-Lbuild/lib -loberon"
+export PATH="$PROOT/build/lib:$PATH"   # liboberon.dll found at runtime by native exes
+INC="-I$PROOT/build/include"
+RTLIB="-L$PROOT/build/lib -loberon"
 mkdir -p tests/out/occ
 pass=0; fail=0
 
 run_one() {
   local n=$1; local input=$2; shift 2
-  if ! ./build/bin/obvm.exe ../selfhost/OC.obc "examples/$n.Mod" -c -o "tests/out/occ/$n.c" > "tests/out/occ/$n.oc.log" 2>&1; then
+  if ! $BIN/obvm$EXE ../selfhost/OC.obc "examples/$n.Mod" -c -o "tests/out/occ/$n.c" > "tests/out/occ/$n.oc.log" 2>&1; then
     echo "FAIL-OCC $n (OC -c)"; head -3 "tests/out/occ/$n.oc.log"; fail=$((fail+1)); return
   fi
-  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/occ/$n.occ.exe" "tests/out/occ/$n.c" $RTLIB -lm 2> "tests/out/occ/$n.gcc.log"; then
+  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/occ/$n.occ$EXE" "tests/out/occ/$n.c" $RTLIB -lm 2> "tests/out/occ/$n.gcc.log"; then
     echo "FAIL-OCC $n (gcc)"; head -5 "tests/out/occ/$n.gcc.log"; fail=$((fail+1)); return
   fi
   if [ -n "$input" ]; then
-    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/occ/$n.occ.exe" "tests/out/occ/$n.obc" "$@" > "tests/out/occ/$n.txt" 2>&1
+    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/occ/$n.occ$EXE" "tests/out/occ/$n.obc" "$@" > "tests/out/occ/$n.txt" 2>&1
   else
-    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/occ/$n.occ.exe" "tests/out/occ/$n.obc" "$@" > "tests/out/occ/$n.txt" 2>&1
+    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/occ/$n.occ$EXE" "tests/out/occ/$n.obc" "$@" > "tests/out/occ/$n.txt" 2>&1
   fi
   sed -i 's/\r$//' "tests/out/occ/$n.txt"
   if [ ! -f "tests/expected/$n.txt" ]; then

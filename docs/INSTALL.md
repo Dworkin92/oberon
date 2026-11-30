@@ -24,11 +24,11 @@ Règle d'or : **le code rare et complexe (le compilateur) en Oberon lisible ; le
 
 | Outil | Rôle | Où le trouver |
 |---|---|---|
-| **gcc** (chaîne winlibs MinGW-w64) | compile la chaîne stage-0 en C | `C:\Local\Tools\mingw64-16.2.0\bin\gcc.exe` (détecté automatiquement par `build.sh` ; sinon tout gcc ≥ C11 dans le `PATH`, ou `CC=/chemin/gcc ./build.sh`) |
-| **bash** (Git Bash / MSYS2) | lance `build.sh` et `tests/run_tests.sh` | installé avec Git for Windows |
-| **make** *(optionnel)* | `make` dans `bootstrap/` fait la même chose que `build.sh` | `mingw32-make` ou make de MSYS2 |
-| **sqlite3.dll** *(optionnel)* | uniquement pour l'exemple FFI `SqlDemo.Mod` (chargée à l'exécution, jamais linkée statiquement) | `C:\Local\Tools\sqlite3\sqlite3.dll` (build.sh la copie dans `build/lib/` s'il la trouve — trouvée via le `PATH`, comme `liboberon.dll`) |
-| clang/LLVM *(optionnel)* | `CC=clang ./build.sh` fonctionne aussi (winlibs 16.2.0 fournit clang 23) | `C:\Local\Tools\mingw64-16.2.0\bin\clang.exe` |
+| **gcc** (chaîne winlibs MinGW-w64) | compile la chaîne stage-0 en C | `C:\Local\Tools\mingw64-16.2.0\bin\gcc.exe` (détecté automatiquement par `build.cmd` ; sinon tout gcc ≥ C11 dans le `PATH`, ou `CC=/chemin/gcc make`) |
+| **bash** (Git Bash / MSYS2) | lance `make` (MSYS2) et `tests/run_tests.sh` | installé avec Git for Windows |
+| **make** *(optionnel)* | `make` à la racine (Linux/MSYS2) ; sous Windows pur : `build.cmd` (cmd.exe) | `mingw32-make` ou make de MSYS2 |
+| **sqlite3.dll** *(optionnel)* | uniquement pour l'exemple FFI `SqlDemo.Mod` (chargée à l'exécution, jamais linkée statiquement) | `C:\Local\Tools\sqlite3\sqlite3.dll` (build.cmd/Makefile la copie dans `build/lib/` s'il la trouve — trouvée via le `PATH`, comme `liboberon.dll`) |
+| clang/LLVM *(optionnel)* | `CC=clang make` fonctionne aussi (winlibs 16.2.0 fournit clang 23) | `C:\Local\Tools\mingw64-16.2.0\bin\clang.exe` |
 
 **Aucun Python, Node ou autre runtime n'est nécessaire** : tout est en C + Oberon.
 
@@ -46,33 +46,39 @@ macOS/Linux ne concerne que le chargement de DLL dans `ffi_glue.c`, voir
 ## 2. Construire Oberon (depuis les sources)
 
 ```bash
-cd C:\Local\Projets\oberon\bootstrap
-./build.sh          # ou : make
+cd C:\Local\Projets\oberon
+make                # Linux / MSYS2 (Makefile racine)
+build.cmd           # Windows pur cmd.exe (mêmes étapes)
 ```
 
-Produit l'**installation locale** (notre `OBERON_HOME` de développement) :
+Produit l'**installation locale** à la racine du projet (notre `OBERON_HOME` de développement) :
 
 ```
-bootstrap/build/
-  bin/      obc.exe  obvm.exe  obdis.exe  ob2c.exe
-  lib/      liboberon.dll  liboberon.dll.a   <- la librairie partagée (tout le runtime C)
-            [sqlite3.dll]  MathLib.Mod/.obc  Strings.Mod/.obc  Sqlite.Mod/.obc
+build/
+  bin/      obc obvm obdis ob2c            <- bootstrap C (.exe sous Windows)
+            obcc obcvm                     <- compilateur et VM écrits en Oberon,
+                                              compilés natif gcc en mode --embed
+  lib/      liboberon.dll/.so (+ .dll.a)   <- la librairie partagée (tout le runtime C)
+            [sqlite3.dll]  MathLib/Strings/Sqlite .Mod/.obc  OCS.obc
   include/  ob.h lexer.h model.h module.h parser.h rt.h vm.h   <- headers publics
-  obj/      .o intermédiaires de la DLL
+  gen/ obj/ C généré (obcc/obcvm) et .o intermédiaires
 ```
 
-`build.sh` compile **une seule fois** tous les modules helpers C (`ob`, `lexer`,
-`model`, `module`, `parser`, `rt`, `vm`, `ffi_glue`) en objets, les link en
-**`liboberon.dll`** (avec sa librairie d'import `liboberon.dll.a`), puis link les
-4 outils contre cette DLL (`-Lbuild/lib -loberon`) : un outil ne recompile plus que
-son propre `main`. Les headers sont copiés dans `build/include/`, les modules de
-`../lib/` dans `build/lib/` et **pré-compilés en `.obc`** avec `obc.exe`.
+Le `Makefile` racine (Linux/MSYS2) et `build.cmd` (Windows) compilent **une seule fois**
+tous les modules helpers C (`ob`, `lexer`, `model`, `module`, `parser`, `rt`, `vm`,
+`ffi_glue`) en objets, les linkent en **`liboberon`** (`.so` / `.dll` + `.dll.a`),
+puis linkent les 4 outils contre cette librairie (`-Lbuild/lib -loberon`) : un outil ne
+recompile plus que son propre `main`. Les headers sont copiés dans `build/include/`,
+les modules de `lib/` dans `build/lib/` et **pré-compilés en `.obc`** avec `obc`.
+`obcc`/`obcvm` sont obtenus par auto-hébergement : `obc` compile `selfhost/OCS.Mod` +
+`selfhost/OC.Mod`, puis `obvm OC.obc OC.Mod -c --embed` émet le compilateur en C
+(embarqué) ; de même `ob2c VM.obc --embed` pour la VM ; gcc finalise.
 
-**Vérifier que tout marche** (environ 8 min, 224 tests) :
+**Vérifier que tout marche** (environ 8 min, 322 tests) :
 
 ```bash
 cd C:\Local\Projets\oberon\bootstrap
-./tests/run_tests.sh
+./tests/run_tests.sh        # 322 tests
 ```
 
 Chaque exemple de `examples/` est compilé puis exécuté sous 6 moteurs (VM C, natif C
@@ -83,7 +89,7 @@ sortie comparée à `tests/expected/`.
 
 ## 3. Installer dans son emplacement définitif (`OBERON_HOME`)
 
-Layout cible (identique à `bootstrap/build/`) :
+Layout cible (identique au `build/` produit à la racine du projet) :
 
 ```
 $OBERON_HOME/
@@ -97,9 +103,9 @@ $OBERON_HOME/
 **Copie manuelle** :
 
 ```bash
-cp -r bootstrap/build/bin      C:/Oberon/bin
-cp -r bootstrap/build/lib      C:/Oberon/lib
-cp -r bootstrap/build/include  C:/Oberon/include
+cp -r build/bin      C:/Oberon/bin
+cp -r build/lib      C:/Oberon/lib
+cp -r build/include  C:/Oberon/include
 # optionnel, pour SqlDemo : la DLL ira dans lib/ (trouvée via le PATH)
 cp /c/Local/Tools/sqlite3/sqlite3.dll  C:/Oberon/lib/
 ```
@@ -201,6 +207,19 @@ obvm OC.obc Hello.Mod -c --embed -o Hello_emb.c               # C embarqué auto
 obvm VM.obc Hello.obc         # exécute Hello.obc sur la VM en Oberon
 ```
 
+### `obcc` / `obcvm` — les versions Oberon compilées en natif embarqué (construites par `make`/`build.cmd`)
+
+Ce sont `OC.Mod` et `VM.Mod` compilés en C (mode `--embed` : leur `.obc` est embarqué
+dans l'exécutable) puis gcc — aucun interprète requis, autonomes :
+
+```bash
+obcc Hello.Mod -o Hello.obc            # compilateur Oberon natif : .obc byte-identique à obc
+obcc Hello.Mod -c --embed -o Hello.c   # émet du C embarqué, comme OC -c
+obcvm Hello.obc                        # exécute Hello.obc sur la VM écrite en Oberon, en natif
+```
+
+(Le point fixe est vérifié par les phases `PASS-OBCC`/`PASS-OBCVM` de la suite de tests.)
+
 ### Chaîne complète « programme natif autonome » (exemple)
 
 ```bash
@@ -236,10 +255,10 @@ programmes gourmands en données.
 
 ```bash
 # 1. construire depuis les sources
-cd C:\Local\Projets\oberon\bootstrap && ./build.sh && ./tests/run_tests.sh
+cd C:\Local\Projets\oberon && make && cd bootstrap && ./tests/run_tests.sh
 
 # 2. installer
-cp -r bootstrap/build/bin C:\Oberon\bin ; cp -r bootstrap/build/lib C:\Oberon\lib
+cp -r build/bin C:\Oberon\bin ; cp -r build/lib C:\Oberon\lib ; cp -r build/include C:\Oberon\include
 setx OBERON_HOME C:\Oberon
 
 # 3. utiliser

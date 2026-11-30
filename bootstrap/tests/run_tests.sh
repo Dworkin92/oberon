@@ -3,41 +3,43 @@
 # usage: tests/run_tests.sh   (from the project root)
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
-BIN=build/bin
+PROOT=$(cd .. && pwd)
+BIN=$PROOT/build/bin
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=.exe;; *) EXE=;; esac
 # Windows-style root for env vars read by the NATIVE exes (MSYS does not translate
 # arbitrary env vars: "/c/..." in OBERON_PATH is not understood by fopen on Windows)
-WINROOT=$(echo "$ROOT" | sed 's|^/\([a-zA-Z]\)/|\U\1:/|')
+WINROOT=$(echo "$PROOT" | sed 's|^/\([a-zA-Z]\)/|\U\1:/|')
 export OBERON_HOME="$WINROOT/build"   # exercise the OBERON_HOME/lib search path
 # liboberon.dll lives in build/lib: put it on PATH so every native exe finds it at runtime
-export PATH="$ROOT/build/lib:$PATH"
+export PATH="$PROOT/build/lib:$PATH"
 mkdir -p tests/expected tests/out
 rm -f ../lib/*.obc   # force recompilation of library modules from lib/*.Mod
 # generated C is compiled against the shared runtime library:
 #   -Ibuild/include (headers)  -Lbuild/lib -loberon (liboberon.dll, FFI glue included)
-INC="-Ibuild/include"
-RTLIB="-Lbuild/lib -loberon"
+INC="-I$PROOT/build/include"
+RTLIB="-L$PROOT/build/lib -loberon"
 CC=gcc
 if [ -x "/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe" ]; then CC="/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe"; fi
 pass=0; fail=0
 
 # build the Oberon-written VM once (selfhost/VM.Mod -> ../selfhost/VM.obc)
 if [ ! -f ../selfhost/VM.obc ] || [ ../selfhost/VM.Mod -nt ../selfhost/VM.obc ]; then
-  $BIN/obc.exe ../selfhost/VM.Mod > /dev/null 2>&1 || echo "WARN: cannot compile ../selfhost/VM.Mod (VM phases skipped)"
+  $BIN/obc$EXE ../selfhost/VM.Mod > /dev/null 2>&1 || echo "WARN: cannot compile ../selfhost/VM.Mod (VM phases skipped)"
 fi
 HAVE_VM=$([ -f ../selfhost/VM.obc ] && echo 1 || echo 0)
 # build the Oberon-written compiler (selfhost/OC.Mod, needs OCS.Mod) -> ../selfhost/OC.obc
 if [ ! -f ../selfhost/OCS.obc ] || [ ../selfhost/OCS.Mod -nt ../selfhost/OCS.obc ]; then
-  $BIN/obc.exe ../selfhost/OCS.Mod > /dev/null 2>&1 || echo "WARN: cannot compile ../selfhost/OCS.Mod"
+  $BIN/obc$EXE ../selfhost/OCS.Mod > /dev/null 2>&1 || echo "WARN: cannot compile ../selfhost/OCS.Mod"
 fi
 if [ ! -f ../selfhost/OC.obc ] || [ ../selfhost/OC.Mod -nt ../selfhost/OC.obc ] || [ ../selfhost/OCS.obc -nt ../selfhost/OC.obc ]; then
-  $BIN/obc.exe ../selfhost/OC.Mod > /dev/null 2>&1 || echo "WARN: cannot compile ../selfhost/OC.Mod (OC phase skipped)"
+  $BIN/obc$EXE ../selfhost/OC.Mod > /dev/null 2>&1 || echo "WARN: cannot compile ../selfhost/OC.Mod (OC phase skipped)"
 fi
 HAVE_OC=$([ -f ../selfhost/OC.obc ] && echo 1 || echo 0)
-# and its native version: ob2c + gcc (étape 5) -> tests/out/vm_native.exe
+# and its native version: ob2c + gcc (étape 5) -> tests/out/vm_native$EXE
 HAVE_VMN=0
 if [ "$HAVE_VM" = 1 ]; then
-  if $BIN/ob2c.exe ../selfhost/VM.obc -o tests/out/VM.gen.c 2>/dev/null \
-     && $CC -O2 -std=gnu11 -w $INC -o tests/out/vm_native.exe tests/out/VM.gen.c $RTLIB -lm 2>/dev/null; then
+  if $BIN/ob2c$EXE ../selfhost/VM.obc -o tests/out/VM.gen.c 2>/dev/null \
+     && $CC -O2 -std=gnu11 -w $INC -o tests/out/vm_native$EXE tests/out/VM.gen.c $RTLIB -lm 2>/dev/null; then
     HAVE_VMN=1
   else
     echo "WARN: native VM.Mod build failed (VMN phase skipped)"
@@ -48,7 +50,7 @@ fi
 run_octest() {
   local name=$1
   if [ "$HAVE_OC" != 1 ]; then return; fi
-  if ! $BIN/obvm.exe ../selfhost/OC.obc "examples/$name.Mod" -o "tests/out/$name.oc.obc" 2> "tests/out/$name.oc.log"; then
+  if ! $BIN/obvm$EXE ../selfhost/OC.obc "examples/$name.Mod" -o "tests/out/$name.oc.obc" 2> "tests/out/$name.oc.log"; then
     echo "FAIL-OC $name (oc compile)"; head -3 "tests/out/$name.oc.log"; fail=$((fail+1)); return
   fi
   if cmp -s "examples/$name.obc" "tests/out/$name.oc.obc"; then
@@ -62,16 +64,16 @@ run_octest() {
 run_occtest() {
   local name=$1; local input=$2; shift 2
   if [ "$HAVE_OC" != 1 ]; then return; fi
-  if ! $BIN/obvm.exe ../selfhost/OC.obc "examples/$name.Mod" -c -o "tests/out/$name.occ.c" 2> "tests/out/$name.occ.log"; then
+  if ! $BIN/obvm$EXE ../selfhost/OC.obc "examples/$name.Mod" -c -o "tests/out/$name.occ.c" 2> "tests/out/$name.occ.log"; then
     echo "FAIL-OCC $name (OC -c)"; head -3 "tests/out/$name.occ.log"; fail=$((fail+1)); return
   fi
-  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/$name.occ.exe" "tests/out/$name.occ.c" $RTLIB -lm 2> "tests/out/$name.occ.gcc.log"; then
+  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/$name.occ$EXE" "tests/out/$name.occ.c" $RTLIB -lm 2> "tests/out/$name.occ.gcc.log"; then
     echo "FAIL-OCC $name (gcc)"; head -5 "tests/out/$name.occ.gcc.log"; fail=$((fail+1)); return
   fi
   if [ -n "$input" ]; then
-    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.occ.exe" "tests/out/$name.occ.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
+    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.occ$EXE" "tests/out/$name.occ.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
   else
-    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.occ.exe" "tests/out/$name.occ.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
+    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.occ$EXE" "tests/out/$name.occ.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
   fi
   sed -i 's/\r$//' "tests/out/$name.occ.txt"
   if diff -q "tests/expected/$name.txt" "tests/out/$name.occ.txt" > /dev/null; then
@@ -85,13 +87,13 @@ run_occtest() {
 run_test() {
   local name=$1; local input=$2; shift 2   # extra args = program args (SYSTEM.ARGV)
   rm -f "examples/$name.obc"
-  if ! $BIN/obc.exe "examples/$name.Mod" > "tests/out/$name.compile.log" 2>&1; then
+  if ! $BIN/obc$EXE "examples/$name.Mod" > "tests/out/$name.compile.log" 2>&1; then
     echo "FAIL $name (compile)"; cat "tests/out/$name.compile.log"; fail=$((fail+1)); return
   fi
   if [ -n "$input" ]; then
-    printf '%b' "$input" | $BIN/obvm.exe "examples/$name.obc" "$@" > "tests/out/$name.txt" 2>&1
+    printf '%b' "$input" | $BIN/obvm$EXE "examples/$name.obc" "$@" > "tests/out/$name.txt" 2>&1
   else
-    $BIN/obvm.exe "examples/$name.obc" "$@" > "tests/out/$name.txt" 2>&1
+    $BIN/obvm$EXE "examples/$name.obc" "$@" > "tests/out/$name.txt" 2>&1
   fi
   local rc=$?
   # normalize CRLF
@@ -113,16 +115,16 @@ run_test() {
 # C-backend phase: transpile the .obc to C (ob2c), compile with gcc, run, diff vs the same reference
 run_ctest() {
   local name=$1; local input=$2; shift 2
-  if ! $BIN/ob2c.exe "examples/$name.obc" -o "tests/out/$name.gen.c" 2> "tests/out/$name.ob2c.log"; then
+  if ! $BIN/ob2c$EXE "examples/$name.obc" -o "tests/out/$name.gen.c" 2> "tests/out/$name.ob2c.log"; then
     echo "FAIL-C $name (ob2c)"; cat "tests/out/$name.ob2c.log"; fail=$((fail+1)); return
   fi
-  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/$name.native.exe" "tests/out/$name.gen.c" $RTLIB -lm 2> "tests/out/$name.gcc.log"; then
+  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/$name.native$EXE" "tests/out/$name.gen.c" $RTLIB -lm 2> "tests/out/$name.gcc.log"; then
     echo "FAIL-C $name (gcc)"; head -5 "tests/out/$name.gcc.log"; fail=$((fail+1)); return
   fi
   if [ -n "$input" ]; then
-    printf '%b' "$input" | "tests/out/$name.native.exe" "examples/$name.obc" "$@" > "tests/out/$name.native.txt" 2>&1
+    printf '%b' "$input" | "tests/out/$name.native$EXE" "examples/$name.obc" "$@" > "tests/out/$name.native.txt" 2>&1
   else
-    "tests/out/$name.native.exe" "examples/$name.obc" "$@" > "tests/out/$name.native.txt" 2>&1
+    "tests/out/$name.native$EXE" "examples/$name.obc" "$@" > "tests/out/$name.native.txt" 2>&1
   fi
   sed -i 's/\r$//' "tests/out/$name.native.txt"
   if diff -q "tests/expected/$name.txt" "tests/out/$name.native.txt" > /dev/null; then
@@ -139,9 +141,9 @@ run_vmtest() {
   local name=$1; local input=$2; shift 2
   if [ "$HAVE_VM" != 1 ]; then return; fi
   if [ -n "$input" ]; then
-    printf '%b' "$input" | $BIN/obvm.exe ../selfhost/VM.obc "examples/$name.obc" "$@" > "tests/out/$name.vm.txt" 2>&1
+    printf '%b' "$input" | $BIN/obvm$EXE ../selfhost/VM.obc "examples/$name.obc" "$@" > "tests/out/$name.vm.txt" 2>&1
   else
-    $BIN/obvm.exe ../selfhost/VM.obc "examples/$name.obc" "$@" > "tests/out/$name.vm.txt" 2>&1
+    $BIN/obvm$EXE ../selfhost/VM.obc "examples/$name.obc" "$@" > "tests/out/$name.vm.txt" 2>&1
   fi
   sed -i 's/\r$//' "tests/out/$name.vm.txt"
   if diff -q "tests/expected/$name.txt" "tests/out/$name.vm.txt" > /dev/null; then
@@ -157,19 +159,19 @@ run_vmtest() {
 # l'exe natif tourne SANS le fichier .obc (imports via OBERON_PATH/OBERON_HOME/lib)
 run_embedtest() {
   local name=$1; local input=$2; shift 2
-  if ! $BIN/ob2c.exe "examples/$name.obc" --embed -o "tests/out/$name.emb.c" 2> "tests/out/$name.emb.ob2c.log"; then
+  if ! $BIN/ob2c$EXE "examples/$name.obc" --embed -o "tests/out/$name.emb.c" 2> "tests/out/$name.emb.ob2c.log"; then
     echo "FAIL-EMBED $name (ob2c --embed)"; cat "tests/out/$name.emb.ob2c.log"; fail=$((fail+1)); return
   fi
-  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/$name.emb.exe" "tests/out/$name.emb.c" $RTLIB -lm 2> "tests/out/$name.emb.gcc.log"; then
+  if ! $CC -O2 -std=gnu11 -w $INC -o "tests/out/$name.emb$EXE" "tests/out/$name.emb.c" $RTLIB -lm 2> "tests/out/$name.emb.gcc.log"; then
     echo "FAIL-EMBED $name (gcc)"; head -5 "tests/out/$name.emb.gcc.log"; fail=$((fail+1)); return
   fi
   # run from ROOT (relative file paths of the examples work as in the other phases) ;
   # the .obc is NOT passed: main module is embedded, imports resolve via OBERON_PATH + OBERON_HOME/lib
   # (Windows-style paths in OBERON_PATH: the native exe does not understand /c/...)
   if [ -n "$input" ]; then
-    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.emb.exe" "$@" > "tests/out/$name.emb.txt" 2>&1
+    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.emb$EXE" "$@" > "tests/out/$name.emb.txt" 2>&1
   else
-    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.emb.exe" "$@" > "tests/out/$name.emb.txt" 2>&1
+    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.emb$EXE" "$@" > "tests/out/$name.emb.txt" 2>&1
   fi
   sed -i 's/\r$//' "tests/out/$name.emb.txt"
   if diff -q "tests/expected/$name.txt" "tests/out/$name.emb.txt" > /dev/null; then
@@ -186,9 +188,9 @@ run_vmntest() {
   local name=$1; local input=$2; shift 2
   if [ "$HAVE_VMN" != 1 ]; then return; fi
   if [ -n "$input" ]; then
-    printf '%b' "$input" | "tests/out/vm_native.exe" ../selfhost/VM.obc "examples/$name.obc" "$@" > "tests/out/$name.vmn.txt" 2>&1
+    printf '%b' "$input" | "tests/out/vm_native$EXE" ../selfhost/VM.obc "examples/$name.obc" "$@" > "tests/out/$name.vmn.txt" 2>&1
   else
-    "tests/out/vm_native.exe" ../selfhost/VM.obc "examples/$name.obc" "$@" > "tests/out/$name.vmn.txt" 2>&1
+    "tests/out/vm_native$EXE" ../selfhost/VM.obc "examples/$name.obc" "$@" > "tests/out/$name.vmn.txt" 2>&1
   fi
   sed -i 's/\r$//' "tests/out/$name.vmn.txt"
   if diff -q "tests/expected/$name.txt" "tests/out/$name.vmn.txt" > /dev/null; then
@@ -200,6 +202,40 @@ run_vmntest() {
   fi
 }
 
+# obcc phase: the native embedded Oberon compiler (build/bin/obcc) must emit the same .obc as stage-0
+HAVE_OBCC=$([ -f "$BIN/obcc$EXE" ] && echo 1 || echo 0)
+run_obcctest() {
+  local name=$1
+  if [ "$HAVE_OBCC" != 1 ]; then return; fi
+  if ! "$BIN/obcc$EXE" "examples/$name.Mod" -o "tests/out/$name.obcc.obc" 2> "tests/out/$name.obcc.log"; then
+    echo "FAIL-OBCC $name (obcc compile)"; head -3 "tests/out/$name.obcc.log"; fail=$((fail+1)); return
+  fi
+  if cmp -s "examples/$name.obc" "tests/out/$name.obcc.obc"; then
+    echo "PASS-OBCC $name"; pass=$((pass+1))
+  else
+    echo "FAIL-OBCC $name (.obc differs from stage-0)"; fail=$((fail+1))
+  fi
+}
+
+# obcvm phase: run the example on the native embedded Oberon VM (build/bin/obcvm)
+HAVE_OBCVM=$([ -f "$BIN/obcvm$EXE" ] && echo 1 || echo 0)
+run_obcvmtest() {
+  local name=$1; local input=$2; shift 2
+  if [ "$HAVE_OBCVM" != 1 ]; then return; fi
+  if [ -n "$input" ]; then
+    printf '%b' "$input" | "$BIN/obcvm$EXE" "examples/$name.obc" "$@" > "tests/out/$name.obcvm.txt" 2>&1
+  else
+    "$BIN/obcvm$EXE" "examples/$name.obc" "$@" > "tests/out/$name.obcvm.txt" 2>&1
+  fi
+  sed -i 's/\r$//' "tests/out/$name.obcvm.txt"
+  if diff -q "tests/expected/$name.txt" "tests/out/$name.obcvm.txt" > /dev/null; then
+    echo "PASS-OBCVM $name"; pass=$((pass+1))
+  else
+    echo "FAIL-OBCVM $name (output differs)"; diff "tests/expected/$name.txt" "tests/out/$name.obcvm.txt" | head -10
+    fail=$((fail+1))
+  fi
+}
+
 for m in Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack; do
   run_test "$m" ""
   run_ctest "$m" ""
@@ -207,19 +243,21 @@ for m in Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath 
   run_occtest "$m" ""
   run_vmtest "$m" ""
   run_vmntest "$m" ""
+  run_obcctest "$m"
+  run_obcvmtest "$m" ""
 done
-run_test Echo '7\n2.5\nOberon\n';        run_ctest Echo '7\n2.5\nOberon\n';   run_embedtest Echo '7\n2.5\nOberon\n'; run_occtest Echo '7\n2.5\nOberon\n'; run_vmtest Echo '7\n2.5\nOberon\n';   run_vmntest Echo '7\n2.5\nOberon\n'
-run_test Bytes 'AB\000\377';             run_ctest Bytes 'AB\000\377';      run_embedtest Bytes 'AB\000\377';    run_occtest Bytes 'AB\000\377';    run_vmtest Bytes 'AB\000\377';      run_vmntest Bytes 'AB\000\377'
-run_test SysDemo '' alpha 42;            run_ctest SysDemo '' alpha 42;     run_embedtest SysDemo '' alpha 42;   run_occtest SysDemo '' alpha 42;   run_vmtest SysDemo '' alpha 42;     run_vmntest SysDemo '' alpha 42
+run_test Echo '7\n2.5\nOberon\n';        run_ctest Echo '7\n2.5\nOberon\n';   run_embedtest Echo '7\n2.5\nOberon\n'; run_occtest Echo '7\n2.5\nOberon\n'; run_vmtest Echo '7\n2.5\nOberon\n';   run_vmntest Echo '7\n2.5\nOberon\n'; run_obcctest Echo; run_obcvmtest Echo '7\n2.5\nOberon\n'
+run_test Bytes 'AB\000\377';             run_ctest Bytes 'AB\000\377';      run_embedtest Bytes 'AB\000\377';    run_occtest Bytes 'AB\000\377';    run_vmtest Bytes 'AB\000\377';      run_vmntest Bytes 'AB\000\377'; run_obcctest Bytes; run_obcvmtest Bytes 'AB\000\377'
+run_test SysDemo '' alpha 42;            run_ctest SysDemo '' alpha 42;     run_embedtest SysDemo '' alpha 42;   run_occtest SysDemo '' alpha 42;   run_vmtest SysDemo '' alpha 42;     run_vmntest SysDemo '' alpha 42; run_obcctest SysDemo; run_obcvmtest SysDemo '' alpha 42
 # LexDump : test du scanner Oberon selfhost/OCS.Mod (dump des tokens de Hello.Mod)
-run_test LexDump '' examples/Hello.Mod; run_ctest LexDump '' examples/Hello.Mod; run_embedtest LexDump '' examples/Hello.Mod; run_occtest LexDump '' examples/Hello.Mod; run_vmtest LexDump '' examples/Hello.Mod; run_vmntest LexDump '' examples/Hello.Mod
+run_test LexDump '' examples/Hello.Mod; run_ctest LexDump '' examples/Hello.Mod; run_embedtest LexDump '' examples/Hello.Mod; run_occtest LexDump '' examples/Hello.Mod; run_vmtest LexDump '' examples/Hello.Mod; run_vmntest LexDump '' examples/Hello.Mod; run_obcctest LexDump; run_obcvmtest LexDump '' examples/Hello.Mod
 # SqlDemo passe par lib/Sqlite.Mod : binding PUR Oberon au-dessus du FFI SYSTEM
 # (LOADLIB "sqlite3.dll" -> C:\Local\Tools\sqlite3\sqlite3.dll en repli, SYMBOL, CALLC).
 
 # OC phase: OC.Mod (compilateur écrit en Oberon) doit émettre un .obc identique au stage-0
 for m in examples/*.Mod; do
   n=$(basename "$m" .Mod)
-  if [ -f "examples/$n.obc" ]; then run_octest "$n"; fi
+  if [ -f "examples/$n.obc" ]; then run_octest "$n"; run_obcctest "$n"; fi
 done
 
 echo "-----------------------------------"
