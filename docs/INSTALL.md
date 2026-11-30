@@ -59,7 +59,7 @@ build/
             obcc obcvm                     <- compilateur et VM écrits en Oberon,
                                               compilés natif gcc en mode --embed
   lib/      liboberon.dll/.so (+ .dll.a)   <- la librairie partagée (tout le runtime C)
-            [sqlite3.dll]  MathLib/Strings/Sqlite .Mod/.obc  OCS.obc
+            [sqlite3.dll]  MathLib/Strings/Sqlite .Mod/.obc  + selfhost /*.Mod/.obc (OC, OCS, VM)
   include/  ob.h lexer.h model.h module.h parser.h rt.h vm.h   <- headers publics
   gen/ obj/ C généré (obcc/obcvm) et .o intermédiaires
 ```

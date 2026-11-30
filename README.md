@@ -37,7 +37,7 @@ virtuelle** (`obvm`).
      bin/                   obc obvm obdis ob2c (bootstrap C) + obcc obcvm (compilateur/VM
                             écrits en Oberon, compilés natif gcc en mode --embed)
      lib/                   liboberon.dll/.so runtime partagé (+ .dll.a) + [sqlite3.dll]
-                            + modules lib/ précompilés (.Mod/.obc) + OCS.obc
+                            + modules lib/ et selfhost/ précompilés (.Mod/.obc)
      include/               headers publics pour compiler le C généré (-Ibuild/include)
      gen/ obj/              C généré (obcc/obcvm) et .o intermédiaires
    lib/                     bibliothèque de modules réutilisables (MathLib, Strings, Sqlite, ...)

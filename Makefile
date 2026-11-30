@@ -44,7 +44,7 @@ endif
 TOOLS = $(BIN)/obc$(EXE) $(BIN)/obvm$(EXE) $(BIN)/obdis$(EXE) $(BIN)/ob2c$(EXE)
 SELFHOST = $(BIN)/obcc$(EXE) $(BIN)/obcvm$(EXE)
 
-all: $(TOOLS) $(SELFHOST) install-lib
+all: $(TOOLS) $(SELFHOST) install-lib install-selfhost
 
 $(BIN) $(LIB) $(INC) $(GEN) $(OBJ):
 	mkdir -p $(BIN) $(LIB) $(INC) $(GEN) $(OBJ)
@@ -97,10 +97,15 @@ ifneq ($(SQLITE_DLL),)
 	cp $(SQLITE_DLL) $(LIB)/
 endif
 
+# ---- selfhost modules (Oberon-written compiler + VM) -> build/lib ----
+# so an installed $OBERON_HOME/lib is self-contained: obvm $OBERON_HOME/lib/OC.obc ...
+install-selfhost: $(SELFHOST)
+	cp selfhost/*.Mod selfhost/*.obc $(LIB)/
+
 test: all
 	cd bootstrap && ./tests/run_tests.sh
 
 clean:
 	rm -rf $(BUILD) selfhost/*.obc lib/*.obc bootstrap/examples/*.obc bootstrap/tests/out
 
-.PHONY: all install-lib install-headers test clean
+.PHONY: all install-lib install-selfhost install-headers test clean

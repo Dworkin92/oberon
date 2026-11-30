@@ -45,7 +45,7 @@ oberon/
   docs/INSTALL.md (pré-requis, make/build.cmd, install OBERON_HOME/OBERON_PATH, commandes build/bin/*, oberon.prop)
   Makefile        build racine (Linux/MSYS2) ; build.cmd = idem Windows (cmd.exe)
   build/          OBERON_HOME local produit par make/build.cmd : bin/ (obc obvm obdis ob2c obcc obcvm),
-                  lib/ (liboberon.dll/.so + modules .obc + OCS.obc [+ sqlite3.dll]), include/*.h, gen/ obj/
+                  lib/ (liboberon.dll/.so + modules lib/ et selfhost/ précompilés + [sqlite3.dll]), include/*.h, gen/ obj/
   lib/            bibliothèque : MathLib.Mod, Strings.Mod, Sqlite.Mod (+ .obc recompilés par les tests)
   bootstrap/      stage-0 100 % C, sources seules : src/ (obc obvm obdis ob2c, runtime rt.[ch] + ffi_glue.c),
                   examples/ (33 .Mod), tests/run_tests.sh + oc_c_sweep.sh + expected/
