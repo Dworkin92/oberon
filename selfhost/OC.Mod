@@ -26,6 +26,7 @@ CONST
   OP_LADD=71; OP_LSUB=72; OP_LMUL=73; OP_LDIV=74; OP_LMOD=75; OP_LNEG=76; OP_LABS=77; OP_LODD=78;
   OP_LLT=79; OP_LLE=80; OP_LGT=81; OP_LGE=82; OP_LEQ=83; OP_LNE=84;
   OP_L2I=85; OP_JUMPTABLE=86; OP_DISPOSE=87; OP_PROCVAL=88; OP_CALLP=89;
+  OP_IMIN=90; OP_IMAX=91; OP_LMIN=92; OP_LMAX=93; OP_FMIN=94; OP_FMAX=95;
 
   (* type kinds — match model.h *)
   TK_UNDEF=0; TK_NIL=1; TK_INT=2; TK_REAL=3; TK_BOOL=4; TK_CHAR=5; TK_SET=6;
@@ -38,6 +39,7 @@ CONST
   PD_ABS=1; PD_ODD=2; PD_LEN=3; PD_ORD=4; PD_CHR=5; PD_ENTIER=6; PD_FLOOR=7;
   PD_NEW=20; PD_INC=21; PD_DEC=22; PD_INCL=23; PD_EXCL=24; PD_COPY=25;
   PD_HALT=26; PD_DISPOSE=27; PD_PROCV=28; PD_PROCC=29; PD_CAP=30; PD_PACK=31; PD_UNPK=32;
+  PD_MIN=33; PD_MAX=34;
 
   (* builtin module proc ids (module 255) — match parser.c *)
   B_OUT_INT=0; B_OUT_REAL=1; B_OUT_CHAR=2; B_OUT_STRING=3; B_OUT_LN=4;
@@ -728,7 +730,10 @@ BEGIN
   t1[0] := typeLongint;
   o := MkPredefProc("PROCV", PD_PROCV, 1, t1, z1); o.typ := typeProc0; InsertObj(o);
   t1[0] := typeProc0;
-  o := MkPredefProc("PROCC", PD_PROCC, 1, t1, z1); o.typ := typeLongint; InsertObj(o)
+  o := MkPredefProc("PROCC", PD_PROCC, 1, t1, z1); o.typ := typeLongint; InsertObj(o);
+  t2[0] := typeInt; t2[1] := typeInt;
+  InsertObj(MkPredefProc("MIN", PD_MIN, 2, t2, z2)); (* polymorphic, checked at use like ABS *)
+  InsertObj(MkPredefProc("MAX", PD_MAX, 2, t2, z2))
 END InstallPredefined;
 
 PROCEDURE MkBuiltinProc(nm: ARRAY OF CHAR; id, nparams: INTEGER;
@@ -1717,7 +1722,7 @@ BEGIN
 END ParseExpression;
 
 PROCEDURE ParseSimpleExpr(): Type;
-VAR neg: BOOLEAN; t, t2: Type; op: INTEGER;
+VAR neg: BOOLEAN; t, t2: Type; op, jnz, jm: INTEGER;
 BEGIN
   neg := FALSE;
   IF OCS.sym = S_PLUS THEN OCS.Next
@@ -1732,6 +1737,19 @@ BEGIN
   END;
   WHILE (OCS.sym = S_PLUS) OR (OCS.sym = S_MINUS) OR (OCS.sym = S_OR) DO
     op := OCS.sym; OCS.Next;
+    IF op = S_OR THEN
+      (* short-circuit (ext): left on stack; JNZ -> true pushes 1, else eval right *)
+      IF t # typeBool THEN Err("OR requires BOOLEAN") END;
+      jnz := EmitJump(OP_JNZ);
+      t2 := ParseTerm();
+      IF (t2 # NIL) & (t2.kind = TK_BYTE) THEN t2 := typeInt END;
+      IF t2 # typeBool THEN Err("OR requires BOOLEAN") END;
+      jm := EmitJump(OP_JMP);
+      Patch32(jnz, Here());
+      Emit32(OP_CONST_I, 1);
+      Patch32(jm, Here());
+      t := typeBool
+    ELSE
     t2 := ParseTerm();
     IF (t2 # NIL) & (t2.kind = TK_BYTE) THEN t2 := typeInt END;
     IF op = S_OR THEN
@@ -1752,17 +1770,30 @@ BEGIN
     IF (t = typeReal) OR (t2 = typeReal) THEN t := typeReal
     ELSIF (t = typeSet) & (t2 = typeSet) THEN t := typeSet
     ELSIF IsIntLike(t) & IsIntLike(t2) & ((t = typeLongint) OR (t2 = typeLongint)) THEN t := typeLongint END
+    END;
   END;
   RETURN t
 END ParseSimpleExpr;
 
 PROCEDURE ParseTerm(): Type;
-VAR t, t2: Type; op: INTEGER;
+VAR t, t2: Type; op, jz, jm: INTEGER;
 BEGIN
   t := ParseFactor();
   WHILE (OCS.sym = S_STAR) OR (OCS.sym = S_SLASH) OR (OCS.sym = S_DIV) OR
         (OCS.sym = S_MOD) OR (OCS.sym = S_AMP) DO
     op := OCS.sym; OCS.Next;
+    IF op = S_AMP THEN
+      (* short-circuit (ext): left on stack; JZ -> false pushes 0, else eval right *)
+      IF t # typeBool THEN Err("& requires BOOLEAN") END;
+      jz := EmitJump(OP_JZ);
+      t2 := ParseFactor();
+      IF t2 # typeBool THEN Err("& requires BOOLEAN") END;
+      jm := EmitJump(OP_JMP);
+      Patch32(jz, Here());
+      Emit32(OP_CONST_I, 0);
+      Patch32(jm, Here());
+      t := typeBool
+    ELSE
     t2 := ParseFactor();
     IF op = S_AMP THEN
       IF (t # typeBool) OR (t2 # typeBool) THEN Err("& requires BOOLEAN") END;
@@ -1796,6 +1827,7 @@ BEGIN
         IF op = S_DIV THEN Emit(OP_IDIV) ELSE Emit(OP_IMOD) END
       END
     END
+    END;
   END;
   RETURN t
 END ParseTerm;
@@ -1826,7 +1858,7 @@ END StringLitType;
 PROCEDURE ParseFactor(): Type;
 VAR t, t2, rt, rec, pt: Type;
     o: Obj; mod, m2: INTEGER;
-    idx, dim, tlo, thi, L, jz, back, jm, tmp: INTEGER;
+    idx, dim, tlo, thi, L, jz, back, jm, tmp: INTEGER; isMax: BOOLEAN;
     dt: Type; dv: LONGINT;
 BEGIN
   CASE OCS.sym OF
@@ -1908,6 +1940,19 @@ BEGIN
             ELSIF t = typeLongint THEN Emit(OP_LABS)
             ELSIF t = typeReal THEN Emit(OP_FABS)
             ELSE Err("ABS requires number") END;
+            RETURN t
+        | PD_MIN, PD_MAX:
+            isMax := (o.builtinId = PD_MAX);
+            Expect(S_LPAREN); t := ParseExpression();
+            IF (t # NIL) & (t.kind = TK_BYTE) THEN t := typeInt END;
+            Expect(S_COMMA); t2 := ParseExpression();
+            IF (t2 # NIL) & (t2.kind = TK_BYTE) THEN t2 := typeInt END;
+            Expect(S_RPAREN);
+            IF t # t2 THEN Err("MIN/MAX require two args of the same type") END;
+            IF t = typeInt THEN IF isMax THEN Emit(OP_IMAX) ELSE Emit(OP_IMIN) END
+            ELSIF t = typeLongint THEN IF isMax THEN Emit(OP_LMAX) ELSE Emit(OP_LMIN) END
+            ELSIF t = typeReal THEN IF isMax THEN Emit(OP_FMAX) ELSE Emit(OP_FMIN) END
+            ELSE Err("MIN/MAX require INTEGER, LONGINT or REAL") END;
             RETURN t
         | PD_ODD:
             Expect(S_LPAREN); t := ParseExpression(); Expect(S_RPAREN);
@@ -3464,6 +3509,12 @@ BEGIN
         CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }")
     | OP_INEG: CS("  { Cell a = pop(vm); push(vm, (Cell)(int32_t)(-(int32_t)a)); }")
     | OP_IABS: CS("  { Cell a = pop(vm); int32_t v = (int32_t)a; push(vm, v < 0 ? (Cell)(-v) : a); }")
+    | OP_IMIN: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a < b ? a : b); }")
+    | OP_IMAX: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a > b ? a : b); }")
+    | OP_LMIN: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a < b ? a : b); }")
+    | OP_LMAX: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a > b ? a : b); }")
+    | OP_FMIN: CS("  { Cell b = pop(vm), a = pop(vm); double x = cellToDouble(a), y = cellToDouble(b); push(vm, cellFromDouble(x < y ? x : y)); }")
+    | OP_FMAX: CS("  { Cell b = pop(vm), a = pop(vm); double x = cellToDouble(a), y = cellToDouble(b); push(vm, cellFromDouble(x > y ? x : y)); }")
     | OP_IODD: CS("  { Cell a = pop(vm); push(vm, ((int32_t)a) & 1); }")
     | OP_FADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) + cellToDouble(b))); }")
     | OP_FSUB: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) - cellToDouble(b))); }")

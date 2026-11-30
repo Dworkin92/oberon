@@ -29,7 +29,7 @@ static const char *opName(int op) {
     "LLT", "LLE", "LGT", "LGE", "LEQ", "LNE", "L2I",
     "JUMPTABLE",
     "DISPOSE",
-    "PROCVAL", "CALLP"
+    "PROCVAL", "CALLP", "IMIN", "IMAX", "LMIN", "LMAX", "FMIN", "FMAX"
   };
   if (op >= 0 && op < OP_COUNT) return names[op];
   return "?";

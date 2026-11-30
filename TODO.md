@@ -2,9 +2,8 @@
 
 > ⭐ Après un compactage ou une nouvelle session, repartir de [`docs/REPRISE.md`](docs/REPRISE.md).
 
-État au 29/11/2026 : étapes 0–5 faites + tout le groupe A (types procéduraux, closures, threaded code, records en ligne) + conformité Oberon-07 (WHILE...ELSIF, CASE de type, CAP, FORWARD) + FFI/DLL + `lib/Sqlite.Mod` + **OCS.Mod (lexer) + OC.Mod (compilateur complet en Oberon, .obc byte-identique, auto-compilation point fixe)**, **181/181 tests** (30 exemples × 5 phases : `obvm` C, natif `ob2c`+gcc, natif `ob2c --embed`
-autonome, `VM.Mod` sur obvm, `VM.Mod` natif, + phases PASS-OC). Voir
-[`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md) pour la vision d'ensemble. **Groupes A ✅ et B ✅ terminés — prochain : groupe C (backend C dans OC.Mod).**
+État au 29/11/2026 (soir) : groupes A/B/C ✅, **build/ à la racine** (Makefile Linux/MSYS2 + build.cmd Windows), **build/bin = obc obvm obdis ob2c + obcc obcvm** (OC.Mod/VM.Mod natifs embarqués), liboberon.dll/.so, FFI portable (#ifdef dlopen/dlsym), MIN/MAX + `&`/`OR` court-circuitants, VM.Mod à 93 s sur Bench (fusion de peephole ×1,52). **332/332 tests** (34 exemples × 8 phases : PASS, PASS-C, PASS-EMBED, PASS-OCC, PASS-VM, PASS-VMN, PASS-OBCC, PASS-OBCVM + PASS-OC). Voir
+[`docs/REPRISE.md`](docs/REPRISE.md) (point d'entrée) et [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md) (vision).
 
 ## ✅ Fait
 
@@ -75,8 +74,8 @@ autonome, `VM.Mod` sur obvm, `VM.Mod` natif, + phases PASS-OC). Voir
 
 - [ ] Monter les tailles heap de `VM.Mod` (CONST) pour les grosses compilations
 - [ ] GC ou free-list propre (aujourd'hui `NEW` n'est jamais libéré)
-- [ ] `WITH`, `DISPOSE` prédéfini, `MIN/MAX`
-- [ ] `&`/`OR` court-circuitants (option `AND`/`OR` à la Wirth-2 ?)
+- [x] `WITH`, `DISPOSE` prédéfinis ✅ ; `MIN`/`MAX` prédéfinis ✅ (29/11, OP_IMIN..OP_FMAX = 90..95)
+- [x] `&`/`OR` **court-circuitants** ✅ (29/11, ext : JZ/JNZ + branche constante, sémantique Wirth-2)
 - [x] Benchmarks officiels VM.Mod natif vs obvm dans le README (Bench 20M : obvm C 2642 ms ; VM.Mod natif 141124 ms → 93078 ms après fusion de peephole au chargement, 29/11))
 - [ ] Documentation : porter `docs/LANGAGE.md` à jour à chaque extension
 

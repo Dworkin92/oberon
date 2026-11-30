@@ -23,8 +23,37 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <dlfcn.h>   /* macOS/Linux: dlopen/dlsym/dlclose */
+#endif
 #include "rt.h"
+
+/* dynamic loading, portable wrapper (Windows: LoadLibraryA/GetProcAddress/FreeLibrary ;
+   POSIX: dlopen/dlsym/dlclose — .dylib on macOS, .so on Linux) */
+static void *obLoadLib(const char *nm) {
+#ifdef _WIN32
+  return (void *)LoadLibraryA(nm);
+#else
+  return dlopen(nm, RTLD_NOW | RTLD_GLOBAL);
+#endif
+}
+static void *obGetSym(void *lib, const char *nm) {
+#ifdef _WIN32
+  return (void *)GetProcAddress((HMODULE)lib, nm);
+#else
+  return dlsym(lib, nm);
+#endif
+}
+static void obFreeLib(void *lib) {
+  if (!lib) return;
+#ifdef _WIN32
+  FreeLibrary((HMODULE)lib);
+#else
+  dlclose(lib);
+#endif
+}
 
 typedef int64_t (*F0)(void);
 typedef int64_t (*F1)(int64_t);
@@ -145,14 +174,14 @@ int ffiBuiltin(VM *vm, int id, Cell *arg, int base) {
       return 1;
     case 81: /* LOADLIB(path): LONGINT */
       refToCStr(vm, arg[0], nm, sizeof nm);
-      vm->stack[base] = (Cell)(intptr_t)LoadLibraryA(nm);
+      vm->stack[base] = (Cell)(intptr_t)obLoadLib(nm);
       return 1;
     case 82: /* SYMBOL(lib, name): LONGINT */
       refToCStr(vm, arg[1], nm, sizeof nm);
-      vm->stack[base] = (Cell)(intptr_t)GetProcAddress((HMODULE)(intptr_t)arg[0], nm);
+      vm->stack[base] = (Cell)(intptr_t)obGetSym((void *)(intptr_t)arg[0], nm);
       return 1;
     case 83: /* FREELIB(lib) */
-      if (arg[0]) FreeLibrary((HMODULE)(intptr_t)arg[0]);
+      obFreeLib((void *)(intptr_t)arg[0]);
       return 1;
     case 84: { /* CSTR(s): LONGINT — copie C malloc'ee */
       char *p;

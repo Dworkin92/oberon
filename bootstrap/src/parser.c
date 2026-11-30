@@ -9,7 +9,8 @@
 enum { PD_ABS = 1, PD_ODD, PD_LEN, PD_ORD, PD_CHR, PD_ENTIER, PD_FLOOR,
        PD_NEW = 20, PD_INC, PD_DEC, PD_INCL, PD_EXCL, PD_COPY, PD_HALT, PD_DISPOSE,
        PD_PROCV, PD_PROCC, PD_CAP,
-       PD_PACK, PD_UNPK }; /* Oberon-07 predefined procedures PACK/UNPK (append-only) */
+       PD_PACK, PD_UNPK, /* Oberon-07 predefined procedures PACK/UNPK (append-only) */
+       PD_MIN, PD_MAX }; /* MIN/MAX (ext, append-only) */
 
 /* builtin module proc ids (module id 255) */
 enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
@@ -167,6 +168,9 @@ static void installPredefined(void) {
   /* bit-casts for threaded code (ext): identity, no code emitted */
   { Obj *o = mkPredefProc("PROCV", PD_PROCV, 1, z1, (Type *[]){typeLongint}); o->type = typeProc0; insertObj(o); }
   { Obj *o = mkPredefProc("PROCC", PD_PROCC, 1, z1, (Type *[]){typeProc0}); o->type = typeLongint; insertObj(o); }
+  /* MIN/MAX (ext): polymorphic, result type checked at use like ABS */
+  insertObj(mkPredefProc("MIN", PD_MIN, 2, z2, (Type *[]){typeInt, typeInt}));
+  insertObj(mkPredefProc("MAX", PD_MAX, 2, z2, (Type *[]){typeInt, typeInt}));
 }
 
 static Obj *mkBuiltinProc(const char *nm, int id, int nparams, int *varFlags, Type **ptypes) {
@@ -1133,12 +1137,23 @@ static Type *parseSimpleExpr(void) {
   }
   while (sym == S_PLUS || sym == S_MINUS || sym == S_OR) {
     int op = sym; nextSym();
+    if (op == S_OR) {
+      /* short-circuit (ext): left on stack; JNZ -> true pushes 1, else eval right */
+      if (t != typeBool) obError(line, "OR requires BOOLEAN");
+      int jnz = emitJump(OP_JNZ);
+      Type *t2 = parseTerm();
+      if (t2 && t2->kind == TK_BYTE) t2 = typeInt;
+      if (t2 != typeBool) obError(line, "OR requires BOOLEAN");
+      int jm = emitJump(OP_JMP);
+      patch32(jnz, (uint32_t)here());
+      emit32(OP_CONST_I, 1);
+      patch32(jm, (uint32_t)here());
+      t = typeBool;
+      continue;
+    }
     Type *t2 = parseTerm();
     if (t2 && t2->kind == TK_BYTE) t2 = typeInt;
-    if (op == S_OR) {
-      if (t != typeBool || t2 != typeBool) obError(line, "OR requires BOOLEAN");
-      emit(OP_OR);
-    } else if (isIntLike(t) && isIntLike(t2) && (t == typeLongint || t2 == typeLongint)) {
+    if (isIntLike(t) && isIntLike(t2) && (t == typeLongint || t2 == typeLongint)) {
       emit(op == S_PLUS ? OP_LADD : OP_LSUB);
     } else if (t == typeInt && t2 == typeInt) {
       emit(op == S_PLUS ? OP_IADD : OP_ISUB);
@@ -1164,11 +1179,21 @@ static Type *parseTerm(void) {
   Type *t = parseFactor();
   while (sym == S_STAR || sym == S_SLASH || sym == S_DIV || sym == S_MOD || sym == S_AMP) {
     int op = sym; nextSym();
-    Type *t2 = parseFactor();
     if (op == S_AMP) {
-      if (t != typeBool || t2 != typeBool) obError(line, "& requires BOOLEAN");
-      emit(OP_AND);
-    } else if (op == S_STAR) {
+      /* short-circuit (ext): left on stack; JZ -> false pushes 0, else eval right */
+      if (t != typeBool) obError(line, "& requires BOOLEAN");
+      int jz = emitJump(OP_JZ);
+      Type *t2 = parseFactor();
+      if (t2 != typeBool) obError(line, "& requires BOOLEAN");
+      int jm = emitJump(OP_JMP);
+      patch32(jz, (uint32_t)here());
+      emit32(OP_CONST_I, 0);
+      patch32(jm, (uint32_t)here());
+      t = typeBool;
+      continue;
+    }
+    Type *t2 = parseFactor();
+    if (op == S_STAR) {
       if (isIntLike(t) && isIntLike(t2) && (t == typeLongint || t2 == typeLongint)) emit(OP_LMUL);
       else if (t == typeInt && t2 == typeInt) emit(OP_IMUL);
       else if (t == typeReal && t2 == typeReal) emit(OP_FMUL);
@@ -1325,6 +1350,22 @@ static Type *parseFactor(void) {
             else if (t == typeLongint) emit(OP_LABS);
             else if (t == typeReal) emit(OP_FABS);
             else obError(line, "ABS requires number");
+            return t;
+          }
+          case PD_MIN: case PD_MAX: {
+            int isMax = (o->builtinId == PD_MAX);
+            expect(S_LPAREN);
+            t = parseExpression();
+            if (t && t->kind == TK_BYTE) t = typeInt;
+            expect(S_COMMA);
+            Type *t2 = parseExpression();
+            if (t2 && t2->kind == TK_BYTE) t2 = typeInt;
+            expect(S_RPAREN);
+            if (t != t2) obError(line, "MIN/MAX require two args of the same type");
+            if (t == typeInt) emit(isMax ? OP_IMAX : OP_IMIN);
+            else if (t == typeLongint) emit(isMax ? OP_LMAX : OP_LMIN);
+            else if (t == typeReal) emit(isMax ? OP_FMAX : OP_FMIN);
+            else obError(line, "MIN/MAX require INTEGER, LONGINT or REAL");
             return t;
           }
           case PD_ODD: {

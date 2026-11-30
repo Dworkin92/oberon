@@ -36,7 +36,9 @@ CONST
   OP_LLT = 79; OP_LLE = 80; OP_LGT = 81; OP_LGE = 82; OP_LEQ = 83; OP_LNE = 84; OP_L2I = 85;
   OP_JUMPTABLE = 86;
   OP_DISPOSE = 87;
-  OP_PROCVAL = 88; OP_CALLP = 89; OP_COUNT = 90;
+  OP_PROCVAL = 88; OP_CALLP = 89;
+  OP_IMIN = 90; OP_IMAX = 91; OP_LMIN = 92; OP_LMAX = 93; OP_FMIN = 94; OP_FMAX = 95;
+  OP_COUNT = 96;
 
   (* fused (load-time peephole) handler ids: internal to threaded code, never in .obc;
      a fused sequence occupies exactly the byte length of the original sequence,
@@ -1574,6 +1576,27 @@ BEGIN
  (* nothing *)
 END H_OP_NOP;
 
+PROCEDURE H_OP_IMIN();
+BEGIN b := Pop(); a := Pop(); IF a < b THEN Push(a) ELSE Push(b) END
+END H_OP_IMIN;
+PROCEDURE H_OP_IMAX();
+BEGIN b := Pop(); a := Pop(); IF a > b THEN Push(a) ELSE Push(b) END
+END H_OP_IMAX;
+PROCEDURE H_OP_LMIN();
+BEGIN b := Pop(); a := Pop(); IF a < b THEN Push(a) ELSE Push(b) END
+END H_OP_LMIN;
+PROCEDURE H_OP_LMAX();
+BEGIN b := Pop(); a := Pop(); IF a > b THEN Push(a) ELSE Push(b) END
+END H_OP_LMAX;
+PROCEDURE H_OP_FMIN();
+BEGIN b := Pop(); a := Pop(); x := SYSTEM.BITSREAL(a); y := SYSTEM.BITSREAL(b);
+  IF x < y THEN Push(SYSTEM.REALBITS(x)) ELSE Push(SYSTEM.REALBITS(y)) END
+END H_OP_FMIN;
+PROCEDURE H_OP_FMAX();
+BEGIN b := Pop(); a := Pop(); x := SYSTEM.BITSREAL(a); y := SYSTEM.BITSREAL(b);
+  IF x > y THEN Push(SYSTEM.REALBITS(x)) ELSE Push(SYSTEM.REALBITS(y)) END
+END H_OP_FMAX;
+
 (* ---------- fused (peephole) handlers ----------
    Layout in threaded code: [handler][original bytes i+1..i+len-1]; at handler entry pc points
    at the cell right after the handler = original byte i+1, so original byte i+k is read at
@@ -1788,6 +1811,12 @@ BEGIN
   handlers[OP_L2I] := H_OP_L2I;
   handlers[OP_JUMPTABLE] := H_OP_JUMPTABLE;
   handlers[OP_NOP] := H_OP_NOP;
+  handlers[OP_IMIN] := H_OP_IMIN;
+  handlers[OP_IMAX] := H_OP_IMAX;
+  handlers[OP_LMIN] := H_OP_LMIN;
+  handlers[OP_LMAX] := H_OP_LMAX;
+  handlers[OP_FMIN] := H_OP_FMIN;
+  handlers[OP_FMAX] := H_OP_FMAX;
   handlers[F_LL_BIN] := H_F_LL_BIN;
   handlers[F_LC_BIN] := H_F_LC_BIN;
   handlers[F_STK_L_BIN] := H_F_STK_L_BIN;

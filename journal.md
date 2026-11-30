@@ -186,3 +186,7 @@
   - run_tests.sh / oc_c_sweep.sh : chemins migrés vers `$PROOT/build/...`, suffixe d'exe détecté (`uname`), nouvelles phases **PASS-OBCC** (cmp .obc) et **PASS-OBCVM** (run + diff) quand les binaires existent → **322/322**.
   - `.gitignore` : `/build/` à la racine. Docs README/INSTALL/REPRISE à jour.
 - **29/11 (soir) — build/lib auto-suffisant** : `make`/`build.cmd` copient désormais `selfhost/*.Mod` + `selfhost/*.obc` (OC, OCS, VM) dans `build/lib/` → un `$OBERON_HOME/lib` installé permet `obvm $OBERON_HOME/lib/OC.obc …` sans le répertoire selfhost (vérifié : .obc identique, VM.obc fait tourner Queens).
+- **29/11 (nuit) — points TODO 7, 2, 5 faits** :
+  - **Point 5 (langage)** : `MIN`/`MAX` prédéfinis (polymorphes INT/LONGINT/REAL, nouveaux opcodes append-only OP_IMIN..OP_FMAX = 90..95 dans ob.h, vm.c, obdis, ob2c, VM.Mod, OC.Mod) + `&`/`OR` **court-circuitants** (ext, sémantique Wirth-2 : JZ/JNZ + branche constante) dans parser.c et OC.Mod. Test `examples/MinMax.Mod` (vérifie que l'opérande court-circuité n'est pas évalué). 332/332.
+  - **Point 2 (portabilité)** : `ffi_glue.c` — wrappers `obLoadLib`/`obGetSym`/`obFreeLib` avec `#ifdef _WIN32` (LoadLibraryA/GetProcAddress/FreeLibrary) sinon `dlopen(RTLD_NOW|RTLD_GLOBAL)`/`dlsym`/`dlclose` via `dlfcn.h`. Branche POSIX non testable ici (headers MinGW verrouillés Win32) — à valider sur Linux/macOS.
+  - **Point 7 (docs)** : TODO.md (332/332, cases cochées), REPRISE.md (état 29/11 soir), LANGAGE.md (MIN/MAX, court-circuit, LOADLIB portable), FFI.md (portage marqué fait).

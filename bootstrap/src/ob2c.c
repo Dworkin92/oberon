@@ -155,6 +155,12 @@ static void emitProc(int gid, int pidx, LProc *lp) {
         break;
       case OP_INEG: E("  { Cell a = pop(vm); push(vm, (Cell)(int32_t)(-(int32_t)a)); }\n"); break;
       case OP_IABS: E("  { Cell a = pop(vm); int32_t v = (int32_t)a; push(vm, v < 0 ? (Cell)(-v) : a); }\n"); break;
+      case OP_IMIN: E("  { Cell b = pop(vm), a = pop(vm); push(vm, a < b ? a : b); }\n"); break;
+      case OP_IMAX: E("  { Cell b = pop(vm), a = pop(vm); push(vm, a > b ? a : b); }\n"); break;
+      case OP_LMIN: E("  { Cell b = pop(vm), a = pop(vm); push(vm, a < b ? a : b); }\n"); break;
+      case OP_LMAX: E("  { Cell b = pop(vm), a = pop(vm); push(vm, a > b ? a : b); }\n"); break;
+      case OP_FMIN: E("  { Cell b = pop(vm), a = pop(vm); double x = cellToDouble(a), y = cellToDouble(b); push(vm, cellFromDouble(x < y ? x : y)); }\n"); break;
+      case OP_FMAX: E("  { Cell b = pop(vm), a = pop(vm); double x = cellToDouble(a), y = cellToDouble(b); push(vm, cellFromDouble(x > y ? x : y)); }\n"); break;
       case OP_IODD: E("  { Cell a = pop(vm); push(vm, ((int32_t)a) & 1); }\n"); break;
       case OP_FADD: E("  { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) + cellToDouble(b))); }\n"); break;
       case OP_FSUB: E("  { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) - cellToDouble(b))); }\n"); break;

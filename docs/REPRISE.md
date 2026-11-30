@@ -3,7 +3,7 @@
 > **Règle d'or** : mettre ce fichier à jour à chaque fin de session (état, tests, prochaine étape).
 > Tout l'état du projet vit dans le dépôt ; une nouvelle session repart d'ici.
 
-## État actuel (28/11/2026, soir — vérifié)
+## État actuel (29/11/2026, soir — vérifié) : 332/332 tests, build/ à la racine (make / build.cmd), obcc+obcvm, MIN/MAX + &/OR court-circuit, FFI portable
 
 Chaîne complète **compilateur Oberon-07 → bytecode `.obc` → VM maison**, stage-0 en C,
 plus VM réécrite en Oberon **en threaded code**, et **auto-hébergement atteint** :
@@ -60,7 +60,7 @@ make                                # Linux/MSYS2 (Makefile racine) ; sous Windo
                                     # -> build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} + build/lib + build/include
                                     # build/lib/liboberon.dll : penser à ajouter build/lib au PATH (Windows)
 cd bootstrap
-./tests/run_tests.sh                # 322/322 attendu ; « passed: 322  failed: 0 » (lent : arrière-plan)
+./tests/run_tests.sh                # 332/332 attendu ; « passed: 332  failed: 0 » (lent : arrière-plan)
 ../build/bin/obc examples/Hello.Mod        # compile (.obc à côté du .Mod ; imports compilés aussi)
 ../build/bin/obvm examples/Hello.obc       # exécute sur la VM C
 ../build/bin/obdis examples/Hello.obc      # désassemble

@@ -116,7 +116,7 @@ Voir `lib/Sqlite.Mod` (Open/Exec/Prepare/Step/ColumnInt/ColumnText/Errmsg…) et
 |---|---|---|
 | Appel C (ABI registres/pile) | ✅ portable — prototypes C `F0..F32`, le compilateur C génère l'ABI de la cible (x64-Windows RCX/RDX/…, x64-macOS/Linux SysV RDI/RSI/…, ARM64 X0–X7…) | rien à faire |
 | Bytecode `.obc`, VM, OC.Mod, `rt.c` | ✅ C standard portable | rien (déjà `#ifdef _WIN32` pour le chemin de l'exe) |
-| Chargement dynamique (`LOADLIB`/`SYMBOL`/`FREELIB`) | ⚠️ **Windows-only** (`LoadLibraryA`/`GetProcAddress` dans `ffi_glue.c`) | `#ifdef _WIN32` → `LoadLibraryA` ; `#elif __APPLE__` → `dlopen(path, RTLD_NOW)`/`dlsym`/`dlclose`, suffixe `.dylib` ; `#else` → `dlopen`/`dlsym`, `.so`. Recherche : `DYLD_LIBRARY_PATH`/`LD_LIBRARY_PATH` + répertoire de l'exe |
+| Chargement dynamique (`LOADLIB`/`SYMBOL`/`FREELIB`) | ✅ **porté 29/11** : wrappers `obLoadLib`/`obGetSym`/`obFreeLib` dans `ffi_glue.c` — `#ifdef _WIN32` → `LoadLibraryA`/`GetProcAddress`/`FreeLibrary`, sinon `dlopen(RTLD_NOW|RTLD_GLOBAL)`/`dlsym`/`dlclose` (`.dylib` macOS, `.so` Linux) | recherche : `PATH` (Win) / `LD_LIBRARY_PATH`+`DYLD_LIBRARY_PATH` + répertoire de l'exe. Branche POSIX non testée sur Windows (à valider sur Linux/macOS) |
 | macOS | — | ABI SysV gérée par les prototypes ; penser au **code signing** (hardened runtime) et aux chemins `*.dylib` (`@rpath`, `install_name_tool`) |
 | ARM64 (Windows Snapdragon, Mac M) | — | ABI gérée par les prototypes C ; la chaîne de build (gcc/clang cible ARM64) est le seul vrai travail |
 | Trampoline asm générique | ❌ volontairement **non fait** | inutile : les prototypes C couvrent 0..32 args portablement ; l'asm n'aurait été utile que pour les flottants (XMM) — géré par wrapper C |
@@ -124,8 +124,7 @@ Voir `lib/Sqlite.Mod` (Open/Exec/Prepare/Step/ColumnInt/ColumnText/Errmsg…) et
 
 ### Plan de portage macOS/Linux (quand besoin)
 
-1. `ffi_glue.c` : remplacer le bloc `#include <windows.h>` + `LoadLibraryA/GetProcAddress/FreeLibrary`
-   par un bloc `#ifdef` par OS (`dlfcn.h` sur Apple/Linux).
+1. `ffi_glue.c` : ✅ fait 29/11 (wrappers `obLoadLib`/`obGetSym`/`obFreeLib`, `#ifdef _WIN32` / `dlfcn.h`). Reste à valider sur une machine Linux/macOS.
 2. Suffixes de librairies et variables d'env de recherche à adapter (`DYLD_LIBRARY_PATH`, `LD_LIBRARY_PATH`).
 3. `Makefile` racine : choisir gcc/clang selon l'OS (`CC=... make`) ; binaires sans `.exe` sous Linux.
 4. Tests : la suite `run_tests.sh` est déjà POSIX-shell ; `SqlDemo` charge `libsqlite3.dylib`/`.so`.

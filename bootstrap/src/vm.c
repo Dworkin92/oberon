@@ -108,6 +108,9 @@ void vmRun(VM *vm) {
     [OP_DISPOSE] = &&L_OP_DISPOSE,
     [OP_PROCVAL] = &&L_OP_PROCVAL,
     [OP_CALLP] = &&L_OP_CALLP,
+    [OP_IMIN] = &&L_OP_IMIN, [OP_IMAX] = &&L_OP_IMAX,
+    [OP_LMIN] = &&L_OP_LMIN, [OP_LMAX] = &&L_OP_LMAX,
+    [OP_FMIN] = &&L_OP_FMIN, [OP_FMAX] = &&L_OP_FMAX,
   };
 #endif
   rtEnterBody(vm);
@@ -189,6 +192,12 @@ void vmRun(VM *vm) {
       }
       case OP_INEG: OPLABEL(OP_INEG) { Cell a = pop(vm); push(vm, (Cell)(int32_t)(-(int32_t)a)); break; }
       case OP_IABS: OPLABEL(OP_IABS) { Cell a = pop(vm); int32_t v = (int32_t)a; push(vm, v < 0 ? (Cell)(-v) : a); break; }
+      case OP_IMIN: OPLABEL(OP_IMIN) { Cell b = pop(vm), a = pop(vm); push(vm, a < b ? a : b); break; }
+      case OP_IMAX: OPLABEL(OP_IMAX) { Cell b = pop(vm), a = pop(vm); push(vm, a > b ? a : b); break; }
+      case OP_LMIN: OPLABEL(OP_LMIN) { Cell b = pop(vm), a = pop(vm); push(vm, a < b ? a : b); break; }
+      case OP_LMAX: OPLABEL(OP_LMAX) { Cell b = pop(vm), a = pop(vm); push(vm, a > b ? a : b); break; }
+      case OP_FMIN: OPLABEL(OP_FMIN) { Cell b = pop(vm), a = pop(vm); double x = cellToDouble(a), y = cellToDouble(b); push(vm, cellFromDouble(x < y ? x : y)); break; }
+      case OP_FMAX: OPLABEL(OP_FMAX) { Cell b = pop(vm), a = pop(vm); double x = cellToDouble(a), y = cellToDouble(b); push(vm, cellFromDouble(x > y ? x : y)); break; }
       case OP_IODD: OPLABEL(OP_IODD) { Cell a = pop(vm); push(vm, ((int32_t)a) & 1); break; }
       case OP_FADD: OPLABEL(OP_FADD) { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) + cellToDouble(b))); break; }
       case OP_FSUB: OPLABEL(OP_FSUB) { Cell b = pop(vm), a = pop(vm); push(vm, cellFromDouble(cellToDouble(a) - cellToDouble(b))); break; }

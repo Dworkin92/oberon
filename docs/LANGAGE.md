@@ -139,7 +139,7 @@ Sémantique des opérateurs :
 | `+ - *` | SET | union / différence / intersection |
 | `/` | INT/REAL | division réelle ; **les opérandes `INTEGER` sont convertis en `REAL` (ext)**, donc `7/2 = 3.5` |
 | `DIV MOD` | INT/LONGINT | **division euclidienne vers −∞** : `q = a DIV b`, `r = a MOD b`, `r` du signe de `b`, `a = q*b + r` |
-| `& OR ~` | BOOLEAN | et / ou / non (évaluation non court-circuitante) |
+| `& OR ~` | BOOLEAN | et / ou / non — **`&` et `OR` court-circuitent** (ext, 29/11) |
 | `= #` | nombres, CHAR, BOOLEAN, SET, pointeurs | égalité |
 | `< <= > >=` | INT, LONGINT, REAL, CHAR | comparaison |
 | `IN` | `x IN s` : x entier/char, s SET | test d'appartenance (0..31) |
@@ -190,6 +190,7 @@ Label = ConstExpr [ ".." ConstExpr ] | QualType   (* CASE de type si le sélecte
 | Nom | Signature | Sémantique |
 |---|---|---|
 | `ABS(x)` | INT/LONGINT/REAL → idem | valeur absolue |
+| `MIN(a, b)` / `MAX(a, b)` | INT/LONGINT/REAL (mêmes types) → idem | minimum / maximum (ext, 29/11) |
 | `ODD(x)` | INT/LONGINT → BOOLEAN | `x` impair |
 | `LEN(a [, d])` | ARRAY → INTEGER | longueur de la dimension `d` (0 par défaut) |
 | `ORD(c)` | CHAR → INTEGER | code du caractère |
@@ -273,7 +274,7 @@ PROCEDURE CALLCA(fn: LONGINT; n: INTEGER; argsPtr: LONGINT): LONGINT;
                                  argsPtr (ex. p := MALLOC(8*n); POKE(p+8*i, val)) — lève la
                                  limite des 8 arguments. Prototypes C internes F0..F32 :
                                  100 % portable (l'ABI est gérée par le compilateur C). *)
-PROCEDURE LOADLIB(path: ARRAY OF CHAR): LONGINT;   (* LoadLibraryA ; 0 si echec *)
+PROCEDURE LOADLIB(path: ARRAY OF CHAR): LONGINT;   (* LoadLibraryA / dlopen ; 0 si echec — portable Win/POSIX depuis 29/11 *)
 PROCEDURE SYMBOL(lib: LONGINT; name: ARRAY OF CHAR): LONGINT;  (* GetProcAddress ; adresse ou 0 *)
 PROCEDURE FREELIB(lib: LONGINT);
 PROCEDURE CSTR(s: ARRAY OF CHAR): LONGINT;         (* copie C NUL (malloc) de la chaine Oberon *)
@@ -300,8 +301,9 @@ le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances
 - **Pas de callback C→Oberon** : la fonction C appelée ne doit pas rappeler dans la VM
   (pas de réentrance). Choisir des API sans callback (ex. boucle `prepare/step` de SQLite
   plutôt que `sqlite3_exec` avec callback).
-- `LOADLIB` : ordre de recherche Windows (répertoire de l'exe, PATH, System32…) ;
-  mettre la DLL à côté de l'exécutable ou donner un chemin absolu.
+- `LOADLIB` : Windows = ordre de recherche Windows (répertoire de l'exe, PATH, System32…) ;
+  Linux/macOS = `dlopen` (`LD_LIBRARY_PATH`/`DYLD_LIBRARY_PATH`, noms `lib*.so`/`*.dylib`).
+  Mettre la librairie à côté de l'exécutable (ou dans $OBERON_HOME/lib) ou donner un chemin absolu.
 - Les chaînes Oberon (1 `CHAR` par cellule) passent par `CSTR` (copie C allouée, à libérer
   avec `FREE`) ; en retour `STR` tronque à `LEN(buf)-1` et termine par `0X`.
 - Mémoire C (`MALLOC`/`FREE`) et tas de la VM sont distincts : ne jamais `DISPOSE` un
@@ -346,7 +348,7 @@ le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances
 - Le signe unaire n'est autorisé qu'en tête de `SimpleExpr` (donc `7 DIV (-2)`, pas `7 DIV -2`).
 - `Out.Real` utilise le format `%g`.
 - Les signaux (ex. `SIGINT`) sont gérés par l'hôte C (`obvm`), pas par le langage.
-- `&` et `OR` **ne court-circuitent pas** (les deux côtés sont toujours évalués) — utiliser des `IF` imbriqués pour garder un indice valide.
+- `&` et `OR` **court-circuitent** (ext, 29/11) : dans `a & b`, `b` n'est évalué que si `a` est vrai ; dans `a OR b`, `b` n'est évalué que si `a` est faux.
 - Le 2e argument de `INC`/`DEC` doit être une **constante** (`INC(x)` OK, `INC(x, n)` avec `n` variable refusé).
 - Open arrays uniquement en **paramètres formels** (`ARRAY OF T`) ; ailleurs, les tableaux ont une taille fixe exacte (`VAR a: ARRAY 256 OF CHAR`).
 - Pas d'indexation partielle : `t[i]` sur un `ARRAY n, m OF T` exige les deux indices.

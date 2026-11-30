@@ -48,6 +48,9 @@ enum {
   OP_DISPOSE,                                   /* u8 mod, u32 typeidx (pointer type): pop slot addr, free object, store NIL */
   OP_PROCVAL,                                   /* u32 lmod, u32 procIdx : push procedure value (tagged cell TAG_PROC) */
   OP_CALLP,                                     /* pop procedure value, indirect call (args already on stack below it) */
+  OP_IMIN, OP_IMAX,                             /* pop b, pop a, push min/max (INTEGER cells) */
+  OP_LMIN, OP_LMAX,                             /* LONGINT */
+  OP_FMIN, OP_FMAX,                             /* REAL */
   OP_COUNT
 };
 
