@@ -91,7 +91,6 @@ MS Copilot sur le sujet :
 > "Quelqu'un qui a passé trente ans à apprendre comment construire ce genre d'outils peut désormais les fabriquer à une vitesse qui était inimaginable auparavant."
 >
 > C'est probablement ça le vrai changement.
-```
 
 Echange fort intéressant.
 
