@@ -23,7 +23,7 @@ d'abord) — `rtEnterBody` chaîné, idem ob2c généré et VM.Mod. Groupe A du 
 CASE de type, `CAP`, **`FORWARD`** ajouté 28/11 — `S_FORWARD`=65 append-only) —
 (`OP_PROCVAL`=88 / `OP_CALLP`=89, `CLOSURE_TAG`, handlers `H_OP_*`, `telem`/`ElemCells` dans VM.Mod).
 Toolchain : gcc/clang winlibs **16.2.0** (`/c/Local/Tools/mingw64-16.2.0`), préféré dans
-build.sh/run_tests.sh/Makefile.
+Makefile racine (Linux/MSYS2) / build.cmd (Windows) ; tests dans bootstrap/tests/.
 **`ob2c --embed`** (28/11 soir) : embarque le `.obc` principal dans le C généré
 (`obc_embed[]` + `vmLoadMem`) → l'exe natif tourne **sans fichier .obc** (imports via
 OBERON_PATH / $OBERON_HOME/lib) ; phase `PASS-EMBED` dans run_tests.sh. Le parseur `.obc`

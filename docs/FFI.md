@@ -127,7 +127,7 @@ Voir `lib/Sqlite.Mod` (Open/Exec/Prepare/Step/ColumnInt/ColumnText/Errmsg…) et
 1. `ffi_glue.c` : remplacer le bloc `#include <windows.h>` + `LoadLibraryA/GetProcAddress/FreeLibrary`
    par un bloc `#ifdef` par OS (`dlfcn.h` sur Apple/Linux).
 2. Suffixes de librairies et variables d'env de recherche à adapter (`DYLD_LIBRARY_PATH`, `LD_LIBRARY_PATH`).
-3. `build.sh` / `Makefile` : choisir gcc/clang selon l'OS ; binaires sans `.exe`.
+3. `Makefile` racine : choisir gcc/clang selon l'OS (`CC=... make`) ; binaires sans `.exe` sous Linux.
 4. Tests : la suite `run_tests.sh` est déjà POSIX-shell ; `SqlDemo` charge `libsqlite3.dylib`/`.so`.
 
 ## 6. Fichiers concernés
