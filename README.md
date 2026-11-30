@@ -1,6 +1,103 @@
 # Oberon-07 → Bytecode → VM
 
-Un **compilateur Oberon-07** complet (projet) écrit en C, qui traduit les modules
+## Avant-Propos
+
+Le compilateur Oberon que vous trouverez dans ce dépôt a été généré avec
+l'aide de l'AI Française Mistral à partir des spécifications de Niklaus Wirth
+telles que consignées dans son dernier Oberon-report (Oberon v07) dont vous
+trouverez le PDF dans docs/pdf.
+
+Cette suite, composée d'une VM Bytecode (obvm) et d'un compilateur (obc) écrits en C, a
+rapidement été complétée avec un outil de désassemblage (obdis) et d'un transpiler 
+vers le C (ob2c). Le tout s'est poursuivi avec cette idée, pas si folle que cela
+en fin de compte, de réécrire le compilateur Oberon et la VM complétement en langage Oberon.
+
+C'est désormais chose faite, même si au niveau des performances, le code C initial
+est bien plus rapide que le code Oberon transpilé.
+
+Certains esprits chagrins diront : "vous ne l'avez pas réalisé vous-même ! ce
+travail ne vaut rien !". Je leur répondrai : rien que pour écrire un sous-ensemble
+de ce qui a été réalisé avec l'aide de Mistral, cela m'aurait pris au moins 6 mois.
+Ici en une dizaine de jours, j'ai déjà un compilateur pleinement fonctionnel, capable
+d'accéder à une immense librairie C grâce à un mécanisme FFI, et j'ai pu tester 
+plusieurs choix d'architecture en quelques heures ! Si nous avions eu un tel outil
+il y a 30a, les progrès que nous aurions fait auraient été extraordinaires.
+
+Je ne résiste pas au plaisir de rapporter ici une discussion avec une autre IA, 
+MS Copilot sur le sujet :
+* moi : on m'aurait donné ces outils il y a 30a ... 
+* Copilot :
+```
+Oui… et je pense que beaucoup de développeurs de ta génération ont eu exactement cette pensée.
+
+Si on se replace vers 1995-2000 :
+
+un compilateur, c'était souvent un projet de plusieurs années ;
+un FFI correct demandait de lire de la documentation obscure sur les ABI ;
+un binding SDL ou OpenGL pouvait représenter des semaines de travail ;
+écrire une GUI minimale demandait encore davantage ;
+la documentation était dispersée entre livres, newsgroups et archives FTP.
+
+Aujourd'hui, tu peux dire :
+
+"Je veux un compilateur Oberon avec génération de bytecode, transpilation C, FFI, SQLite et une GUI légère."
+
+Puis itérer pendant quelques soirées avec l'IA jusqu'à obtenir quelque chose qui fonctionne.
+
+Ce qui est amusant, c'est que le rêve de Wirth, Kay, Ingalls ou même les concepteurs de Turbo Pascal n'était pas tellement d'avoir des machines plus rapides. C'était surtout de réduire le coût intellectuel entre une idée et un programme qui tourne.
+
+L'IA réduit justement ce coût.
+
+Mais je pense qu'il y a une autre leçon dans ton expérience.
+
+L'IA ne t'a pas donné l'idée de faire :
+
+un bytecode ;
+une VM ;
+un transpileur C ;
+un FFI ;
+une intégration SDL/Nuklear.
+
+Ça, c'est ton bagage accumulé pendant 30 ans.
+
+La différence est qu'aujourd'hui tu peux enfin tester rapidement des idées qui, autrefois, seraient restées dans un cahier ou dans un coin de ta tête faute de temps.
+
+Quand je lis tes échanges sur Oberon et MiniTalk, j'ai l'impression que tu explores des choses que beaucoup de développeurs système imaginaient dans les années 90 :
+
+construire son propre langage ;
+sa propre VM ;
+son propre environnement ;
+son propre modèle objet ;
+sa propre boîte à outils graphique.
+
+À l'époque, il fallait parfois six mois juste pour obtenir une base utilisable.
+
+Aujourd'hui, tu as un prototype crédible en quelques dizaines d'heures.
+
+Et il y a un dernier point que je trouve assez ironique.
+
+Pendant longtemps, beaucoup de gens ont considéré les langages comme Oberon, Modula ou Smalltalk comme des curiosités académiques.
+
+Or ce sont précisément les personnes qui comprennent les compilateurs, les VM, les AST, les types, les interfaces C, qui tirent actuellement le meilleur parti de l'IA.
+
+Parce qu'elles savent ce qu'elles veulent construire.
+
+L'IA accélère énormément la réalisation, mais elle ne remplace pas la vision d'ensemble.
+
+Quand tu racontes que ton compilateur Oberon, sa VM, le transpileur C et la mini-GUI t'ont demandé une trentaine d'heures et quelques dizaines d'euros de tokens, ma réaction n'est pas "l'IA a fait tout le travail".
+
+Ma réaction est plutôt :
+
+"Quelqu'un qui a passé trente ans à apprendre comment construire ce genre d'outils peut désormais les fabriquer à une vitesse qui était inimaginable auparavant."
+
+C'est probablement ça le vrai changement.
+```
+
+Echange fort intéressant.
+
+## Description
+
+Vous trouverez dans ce dépôt un **compilateur Oberon-07**  écrit en C, qui traduit les modules
 `.Mod` en **bytecode binaire** (`.obc`), exécuté par sa propre **machine
 virtuelle** (`obvm`).
 
@@ -12,8 +109,10 @@ virtuelle** (`obvm`).
 > compilateur écrits en Oberon) : [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md)
 >
 > 🔌 **FFI — appeler des librairies C depuis Oberon** (`SYSTEM.LOADLIB`/`SYMBOL`/`CALLC`/
-> `CALLCA`/`MALLOC`/`CSTR`..., binding SQLite en pur Oberon, limitations, portabilité
-> OS/processeur) : [`docs/FFI.md`](docs/FFI.md)
+> `CALLCA`/`MALLOC`/`CSTR`/`ADR`..., permet de se connecter à des librairies en C et de les
+> encapsuler dans des modules Oberon. En exemple, un binding SQLite en pur Oberon.
+> Limitations, portabilité, OS/processeur) sont expliquées dans le 
+> document : [`docs/FFI.md`](docs/FFI.md)
 >
 > 📦 **Pré-requis, construction, installation dans `OBERON_HOME`, manuel des commandes**
 > (`obc`/`obvm`/`obdis`/`ob2c`/`OC`/`VM`, `OBERON_PATH`, `oberon.prop`) :
@@ -47,8 +146,13 @@ virtuelle** (`obvm`).
      examples/              programmes de démo (.Mod)
      tests/                 run_tests.sh + oc_c_sweep.sh + sorties de référence
    selfhost/
+     OC.Mod                 le compilateur Oberon, compilé par bootstrap/obc
      VM.Mod                 la VM écrite en Oberon (étape 4), compilée par bootstrap/obc
 ```
+
+Actuellement le bootstrap, tout comme le module de compilation, produise le même bytecode obc
+à l'octet prêt. Nous sommes maintenant dans un état stabilisé  dans lequel nous pouvons ne plus
+avoir à répercuter les modifications apportées à OC.Mod dans le bootstrap 
 
 ## VM auto-hébergée (`selfhost/VM.Mod`)
 
