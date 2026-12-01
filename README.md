@@ -3,13 +3,13 @@
 ## Avant-Propos
 
 Le compilateur Oberon que vous trouverez dans ce dépôt a été généré avec
-l'aide de l'AI Française Mistral à partir des spécifications de Niklaus Wirth
+l'aide de l'IA Française Mistral AI à partir des spécifications de Niklaus Wirth
 telles que consignées dans son dernier Oberon-report (Oberon v07) dont vous
 trouverez le PDF dans docs/pdf.
 
 Cette suite, composée d'une VM Bytecode (obvm) et d'un compilateur (obc) écrits en C, a
-rapidement été complétée avec un outil de désassemblage (obdis) et d'un transpiler 
-vers le C (ob2c). Le tout s'est poursuivi avec cette idée, pas si folle que cela
+rapidement été complétée avec un outil de désassemblage (obdis) et un transpiler 
+Oberon -> C (ob2c). Le tout s'est poursuivi avec une idée, pas si folle que cela
 en fin de compte, de réécrire le compilateur Oberon et la VM complétement en langage Oberon.
 
 C'est désormais chose faite, même si au niveau des performances, le code C initial
@@ -17,15 +17,15 @@ est bien plus rapide que le code Oberon transpilé.
 
 Certains esprits chagrins diront : "vous ne l'avez pas réalisé vous-même ! ce
 travail ne vaut rien !". Je leur répondrai : rien que pour écrire un sous-ensemble
-de ce qui a été réalisé avec l'aide de Mistral, cela m'aurait pris au moins 6 mois.
+de ce qui a été réalisé avec l'aide de Mistral AI, cela m'aurait pris plus de 6 mois.
 Ici en une dizaine de jours, j'ai déjà un compilateur pleinement fonctionnel, capable
 d'accéder à une immense librairie C grâce à un mécanisme FFI, et j'ai pu tester 
 plusieurs choix d'architecture en quelques heures ! Si nous avions eu un tel outil
 il y a 30a, les progrès que nous aurions fait auraient été extraordinaires.
 
 Je ne résiste pas au plaisir de rapporter ici une discussion avec une autre IA, 
-MS Copilot sur le sujet :
-* moi : on m'aurait donné ces outils il y a 30a ... 
+MS Copilot, sur le sujet :
+* moi : "... on m'aurait donné ces outils il y a 30a ..." 
 * Copilot :
 
 > Oui… et je pense que beaucoup de développeurs de ta génération ont eu exactement cette pensée.
@@ -94,6 +94,19 @@ MS Copilot sur le sujet :
 
 Echange fort intéressant.
 
+## Pourquoi un compilateur Oberon ?
+
+Oui : mais pourquoi donc s'évertuer à rescuciter ce langage vieux de 30a ? Plusieurs raisons :
+
+1. la première est que ce langage est suffisament simple pour permettre les expérimentations avec l'IA
+
+2. la deuxième : ce langage est d'une élégance rare : il allie tout à la fois,
+   - la simplicité avec peu de mots-clés
+   - un typage fort empêchant de nombreuses erreurs,
+   - un mécanisme d'héritage simple des enregistrements
+   - une surcharge des modules
+   - il permet de créer des programmes complexes et sophistiqué tout en conservant des structures claires et simples à comprendre
+
 ## Description
 
 Vous trouverez dans ce dépôt un **compilateur Oberon-07**  écrit en C, qui traduit les modules
@@ -101,7 +114,7 @@ Vous trouverez dans ce dépôt un **compilateur Oberon-07**  écrit en C, qui tr
 virtuelle** (`obvm`).
 
 > 📖 **Référence du langage** (grammaire EBNF, types, statements, modules
-> `Out`/`In`/`Files`, extensions, limitations) : [`docs/LANGAGE.md`](docs/LANGAGE.md)
+> `Out`/`In`/`Files`/`SYSTEM`, extensions, limitations) : [`docs/LANGAGE.md`](docs/LANGAGE.md)
 >
 > 🗺️ **Feuille de route d'auto-hébergement** (module `SYSTEM`, dispatch rapide
 > par computed goto / variables procédurales, superinstructions, VM puis
@@ -110,7 +123,7 @@ virtuelle** (`obvm`).
 > 🔌 **FFI — appeler des librairies C depuis Oberon** (`SYSTEM.LOADLIB`/`SYMBOL`/`CALLC`/
 > `CALLCA`/`MALLOC`/`CSTR`/`ADR`..., permet de se connecter à des librairies en C et de les
 > encapsuler dans des modules Oberon. En exemple, un binding SQLite en pur Oberon.
-> Limitations, portabilité, OS/processeur) sont expliquées dans le 
+> Limitations, portabilité, OS/processeur sont expliquées dans le 
 > document : [`docs/FFI.md`](docs/FFI.md)
 >
 > 📦 **Pré-requis, construction, installation dans `OBERON_HOME`, manuel des commandes**
@@ -162,9 +175,9 @@ ceux de l'hôte. Trois façons d'exécuter un programme (toutes testées, 51/51)
 
 ```sh
 cd bootstrap
-./obvm.exe examples/Queens.obc                    # 1. VM C (stage-0)
-./ob2c.exe examples/Queens.obc -o /tmp/Q.c && gcc -O2 -Isrc -o /tmp/q /tmp/Q.c src/rt.c src/ob.c src/model.c src/module.c -lm && /tmp/q examples/Queens.obc   # 2. C natif
-./obvm.exe ../selfhost/VM.obc examples/Queens.obc  # 3. VM.Mod (Oberon) tournant sur obvm
+%OBERON_HOME%/bin/obvm.exe examples/Queens.obc                    # 1. VM C (stage-0)
+%OBERON_HOME%/bin/ob2c.exe examples/Queens.obc -o /tmp/Q.c && gcc -O2 -Isrc -o /tmp/q /tmp/Q.c src/rt.c src/ob.c src/model.c src/module.c -lm && /tmp/q examples/Queens.obc   # 2. C natif
+%OBERON_HOME%/bin/obvm.exe ../selfhost/VM.obc examples/Queens.obc  # 3. VM.Mod (Oberon) tournant sur obvm
 # 4. VM.Mod transpilé en C natif (étape 5) : la suite de tests le fait via tests/out/vm_native.exe
 ```
 
@@ -175,7 +188,7 @@ bootstrap/examples/Hello.Mod ──[obc]──> Hello.obc ──[obvm]──> ex
                                └──[obdis]──> désassemblage lisible
 ```
 
-## Outils (depuis `bootstrap/`)
+## Outils (depuis `build/bin`)
 
 | Outil | Rôle |
 |---|---|
@@ -214,17 +227,24 @@ make               # Linux / MSYS2 (Makefile racine) — ou build.cmd sous Windo
 
 ## Variables d'environnement (installation)
 
+Déterminer un répertoire dans lequel placer une copie du contenu de `build/`.
+**Exemple :** `C:\Local\Oberon` (sous windows) ou `/usr/local/Oberon` sous Linux
+Y copier également 
+
 - **`OBERON_HOME`** : racine de l'installation. Si absent, déduit du chemin de
   l'exécutable courant avec un éventuel `/bin` (ou `\bin`) final retiré
   (`SYSTEM.EXEPATH` donne le chemin de l'exe).
+
 - **`OBERON_PATH`** : liste de répertoires de recherche des modules, séparés par
   `;` sous Windows, `:` sous POSIX. Le répertoire courant `.` est ajouté
   automatiquement en tête ; `$OBERON_HOME/lib` est ajouté en fin s'il n'y est pas déjà.
+
 - Ordre de recherche d'un module `M` (premier trouvé gagne → surcharge possible) :
   répertoire du fichier courant `D`, `D/../lib`, `D/../../lib`, puis `OBERON_PATH`
   dans l'ordre, puis `$OBERON_HOME/lib`. À la compilation (`obc`) on accepte
   `M.obc` puis `M.Mod` (compilé à la volée) ; à l'exécution (`obvm`, natif, VM.Mod)
   seulement `M.obc`.
+
 - **`OBERON_HEAP`** : taille **initiale** du tas de la VM C / des binaires natifs,
   en cellules de 8 octets, suffixes `K`/`M`/`G` acceptés (défaut : 8192 = 64 Ko,
   minimum 1024). Le tas croît ensuite automatiquement (×2) autant que nécessaire,
@@ -248,19 +268,20 @@ BEGIN
 END Hello.
 ```
 
+L'exemple suivant convient pour Linux
 ```sh
 cd bootstrap
-build/bin/obc.exe examples/Hello.Mod     # compiler le module Oberon et ses dépendances
-build/bin/obvm.exe examples/Hello.obc    # exécuter le module dans la VM
-build/bin/obdis.exe examples/Hello.obc   # voir le bytecode
-build/bin/ob2c.exe examples/Hello.obc -o /tmp/Hello.c && gcc -O2 -Isrc -o /tmp/hello /tmp/Hello.c src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm && /tmp/hello examples/Hello.obc   # version native C (runtime + FFI)
+$OBERON_HOME/bin/obc.exe examples/Hello.Mod     # compiler le module Oberon et ses dépendances
+$OBERON_HOME/bin/obvm.exe examples/Hello.obc    # exécuter le module dans la VM
+$OBERON_HOME/bin/obdis.exe examples/Hello.obc   # voir le bytecode
+$OBERON_HOME/bin/ob2c.exe examples/Hello.obc -o /tmp/Hello.c && gcc -O2 -I$OBERON_HOME/include -o /tmp/hello /tmp/Hello.c -L $OBERON_HOME/lib -loberon -lm && /tmp/hello examples/Hello.obc   # version native C (runtime + FFI)
 ```
 
 ## Architecture
 
 ```
 bootstrap/src/
-  ob.h / ob.c      types communs, cellules 64 bits, buffer, opcodes, erreurs
+  ob.[ch]          types communs, cellules 64 bits, buffer, opcodes, erreurs
   lexer.[ch]       scanner Oberon (mots-clés en casse exacte, commentaires (* *) imbriqués)
   model.[ch]       types, objets/symboles, tables de portée, assignabilité
   module.[ch]      structure Module + sérialisation binaire .obc (chargeur partagé compilateur/VM)

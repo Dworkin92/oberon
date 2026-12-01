@@ -80,12 +80,18 @@ CONST
   MASK56 = 72057594037927935; (* 0x00FFFFFFFFFFFFFF *)
   SIGN32 = 2147483648;
 
-  MAXMOD = 32; MAXPROC = 64; MAXTYPE = 96; MAXSTR = 256; MAXDIM = 8; MAXGLOB = 256;
-  HEAPSIZE = 1048576; STACKSIZE = 65536; CODESIZE = 2097152; BUFSIZE = 1048576; GLOBSIZE = 262144; FRAMES = 256;
+  MAXMOD = 32; MAXPROC = 256; MAXTYPE = 256; MAXSTR = 1024; MAXDIM = 8; MAXGLOB = 256;  (* 01/12: limites montées pour pouvoir charger OC.obc (120 procs, 146 types, 558 strings) *)
+  MAXHEAP = 67108864; STACKSIZE = 65536; CODESIZE = 2097152; BUFSIZE = 1048576; GLOBSIZE = 262144; FRAMES = 256;
+  (* 01/12: tas invité dynamique — alloué par SYSTEM.MALLOC et doublé à la demande
+     (comme le tas dynamique de la VM C), pour pouvoir exécuter OC.obc dont les
+     tables de symboles + blocs de code dépassent 38M cellules. MAXHEAP = borne
+     max du type pointeur (pas de bounds-check à l'exécution). *)
+
+TYPE HeapArr = POINTER TO ARRAY MAXHEAP OF LONGINT;
 
 VAR
   (* ---- guest memory ---- *)
-  heap: ARRAY HEAPSIZE OF LONGINT; heapUsed: INTEGER; freeHead: INTEGER;
+  heap: HeapArr; heapCap: LONGINT; heapUsed: INTEGER; freeHead: INTEGER;
   stack: ARRAY STACKSIZE OF LONGINT; sp: INTEGER;
   fmod, fproc, fpc, fbase, fslink: ARRAY FRAMES OF INTEGER;
   fextra, fcref: ARRAY FRAMES OF INTEGER;  (* closure support: extra frames to pop / closure object ref *)
@@ -185,7 +191,7 @@ BEGIN
     END;
     prev := cur; cur := SYSTEM.L2I(heap[cur+2])
   END;
-  IF heapUsed + n > HEAPSIZE THEN msgbuf := "heap overflow"; Fatal END;
+  IF heapUsed + n > heapCap THEN msgbuf := "heap overflow"; Fatal END;
   h := heapUsed; heapUsed := heapUsed + n;
   FOR i := 0 TO n-1 DO heap[h+i] := 0 END;
   RETURN h
@@ -1892,9 +1898,11 @@ BEGIN
   i := lastSep + 1; j := 0;
   WHILE (path[i] # 0X) & (path[i] # CHR(46)) DO name[j] := path[i]; INC(i); INC(j) END;
   name[j] := 0X;
-  nmods := 0; heapUsed := 1; freeHead := 0; codeUsed := 0; globalsUsed := 0; tagCounter := 0;
+  nmods := 0; heapUsed := 0; freeHead := 0; codeUsed := 0; globalsUsed := 0; tagCounter := 0;
   fp := 0; sp := 0; running := FALSE; haltCode := 0;
   InitHandlers();
+  heapCap := MAXHEAP; NEW(heap);   (* 01/12: tas invité = gros objet tas (64M cellules max) *)
+  heapUsed := 1; heap[0] := 0;   (* cell 0 reserved: ref 0 = NIL *)
   LoadMod(name, dir);
 
   Run();
