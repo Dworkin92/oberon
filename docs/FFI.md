@@ -36,6 +36,12 @@ PROCEDURE POKE(p, v: LONGINT);                      (* écrit 8 octets *)
 (* --- divers --- *)
 PROCEDURE GETENV(name: ARRAY OF CHAR; VAR buf: ARRAY OF CHAR): BOOLEAN;
 PROCEDURE EXEPATH(VAR buf: ARRAY OF CHAR): INTEGER; (* chemin de l'exécutable courant *)
+
+(* --- accès mémoire brut (rapport §9.6, depuis 01/12) --- *)
+PROCEDURE ADR(VAR x: ANY): LONGINT;              (* adresse interne (taguée) de x *)
+PROCEDURE GET(a: LONGINT; VAR x: ANY);           (* x := cellule à l'adresse a *)
+PROCEDURE PUT(a: LONGINT; x: LONGINT);           (* cellule à l'adresse a := x *)
+(* SYSTEM.VAL(T, x) : cast cellule, traité par le compilateur (aucun code émis) *)
 ```
 
 **Retour des fonctions** : `CALLC`/`CALLCA` renvoient le **registre RAX** sous forme de
@@ -94,11 +100,37 @@ Voir `lib/Sqlite.Mod` (Open/Exec/Prepare/Step/ColumnInt/ColumnText/Errmsg…) et
 `examples/SqlDemo.Mod`. Note : `Exec` passe un **callback NULL** et on boucle en
 `Prepare/Step` — voir limitation 4.3.
 
+### 3.6 Passer l'adresse d'une variable Oberon à du C (out-params) : `SYSTEM.ADR` + `GET`/`PUT`
+
+Depuis le 01/12, `SYSTEM.ADR`/`GET`/`PUT` (rapport Oberon-07 §9.6) sont implémentés
+(builtins 96–98 + `VAL` traité par le compilateur) dans les trois strates
+(stage-0 C, `VM.Mod`, `OC.Mod`) — test `examples/SysAdr.Mod` :
+
+```oberon
+VAR x: LONGINT; p: LONGINT;
+p := SYSTEM.MALLOC(8);                       (* double* out côté C *)
+SYSTEM.CALLC(fnSinOut, 2, SYSTEM.REALBITS(1.0), p, 0,0,0,0,0,0);
+r := SYSTEM.BITSREAL(SYSTEM.PEEK(p));
+
+(* adresse d'une variable Oberon passée à C : *)
+a := SYSTEM.ADR(x);                          (* adresse taguée interne *)
+SYSTEM.CALLC(fnGetInt, 1, a, 0,0,0,0,0,0,0); (* fnGetInt(int64_t* out) écrit dans x *)
+Out.Long(x, 0);                              (* lu après l'appel *)
+
+(* lecture/écriture mémoire directe (cellules 64 bits) : *)
+SYSTEM.PUT(a, 12345);
+SYSTEM.GET(a, y);                            (* y: LONGINT := 12345 *)
+```
+
+`ADR` fonctionne sur variable globale, locale, champ de record, élément de tableau
+et champ de record heap (`p^.b`). `VAL(T, v)` reinterprète la cellule sans code émis
+(ex. `SYSTEM.VAL(REAL, 4609434218613702656)` = 1.5).
+
 ## 4. Limitations actuelles
 
 1. **Arguments entiers/pointeurs 64 bits uniquement** (`CALLC` ≤ 8 args, `CALLCA` ≤ 32).
    Les `float`/`double` passent dans les registres XMM (x64) / V0-V7 (ARM64), que le FFI
-   ne touche pas → **wrapper C mince** ou **pointeur de sortie** (ex. 3.4).
+   ne touche pas → **wrapper C mince** ou **pointeur de sortie** (ex. 3.4, 3.6).
 2. **Retour = RAX uniquement** (entier/pointeur). Un `double` en retour est dans XMM0 :
    même contournement (pointeur de sortie + `PEEK` + `BITSREAL`).
 3. **Pas de structs by value** (passées/retournées par valeur) — les passer via pointeur.
@@ -132,6 +164,7 @@ Voir `lib/Sqlite.Mod` (Open/Exec/Prepare/Step/ColumnInt/ColumnText/Errmsg…) et
 ## 6. Fichiers concernés
 
 - `bootstrap/src/ffi_glue.c` — tout le FFI C (ids 80–95).
+- `bootstrap/src/rt.c` — aussi les builtins 96–98 (`ADR`/`GET`/`PUT` via `memRead`/`memWrite` sur adresses taguées).
 - `bootstrap/src/rt.c` — `callBuiltin`, `builtinNparams`/`builtinHasResult`.
 - `bootstrap/src/parser.c` — déclaration des procédures `SYSTEM.*` (ids append-only).
 - `selfhost/VM.Mod` — wrappers `CallBuiltin` (VM en Oberon fait suivre au host).

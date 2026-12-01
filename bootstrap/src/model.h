@@ -24,6 +24,7 @@ struct Type {
   int isStringLit; /* array-of-char produced by a string literal */
   int anyCharArray; /* marker type: accepts any ARRAY OF CHAR (Out.String, In.Line) */
   int anyPointer;   /* marker type: accepts any POINTER (DISPOSE) */
+  int anyType;      /* marker type: accepts anything (SYSTEM.ADR/GET/VAL) */
   int isOpen;      /* open array: formal parameter "ARRAY OF T" (any length) */
   /* ARRAY */
   Type *elem;
@@ -119,6 +120,7 @@ extern Type *typeInt, *typeReal, *typeBool, *typeChar, *typeSet, *typeNil, *type
 extern Type *typeProc0; /* PROCEDURE() with no params/result (PROCV/PROCC casts) */
 extern Type *typeCharArrayAny; /* marker: any ARRAY OF CHAR (Out.String, In.Line, COPY) */
 extern Type *typeAnyPointer;   /* marker: any pointer (DISPOSE param) */
+extern Type *typeAny;          /* marker: any type (SYSTEM.ADR/GET/VAL params) */
 void initBasicTypes(void);
 extern int gTypeStamp; /* incremented by writeModule; type registration guard */
 int typeSizeCells(Type *t);          /* var slot size: record payload, else 1 (arrays are refs) */

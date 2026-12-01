@@ -191,3 +191,13 @@
   - **Point 2 (portabilité)** : `ffi_glue.c` — wrappers `obLoadLib`/`obGetSym`/`obFreeLib` avec `#ifdef _WIN32` (LoadLibraryA/GetProcAddress/FreeLibrary) sinon `dlopen(RTLD_NOW|RTLD_GLOBAL)`/`dlsym`/`dlclose` via `dlfcn.h`. Branche POSIX non testable ici (headers MinGW verrouillés Win32) — à valider sur Linux/macOS.
   - **Point 7 (docs)** : TODO.md (332/332, cases cochées), REPRISE.md (état 29/11 soir), LANGAGE.md (MIN/MAX, court-circuit, LOADLIB portable), FFI.md (portage marqué fait).
 - **29/11 (nuit) — build.cmd step 7 réparé** : `copy /Y selfhost\*.Mod selfhost\*.obc %LIB%\` était invalide en cmd (deux wildcards source → « syntaxe incorrecte », masqué par >nul) ; remplacé par deux `copy` séparés. OCS.Mod est bien inclus (wildcard *.Mod/*.obc). Makefile : `cp selfhost/*.Mod selfhost/*.obc $(LIB)/` était déjà correct. build/lib contient désormais OC/OCS/VM .Mod+.obc.
+
+## 01/12/2026
+
+- **`SYSTEM.ADR` / `GET` / `PUT` / `VAL` implémentés** (rapport Oberon-07 §9.6), dans les **trois strates** (stage-0 C, `VM.Mod`, `OC.Mod`) :
+  - builtins append-only **96 = ADR, 97 = GET, 98 = PUT** (OP_CALL mod=255) ; `VAL(T, x)` = **cas spécial du parser** (1er arg = type) : aucun code émis, identité cellule, type de retour = T.
+  - `rt.c` : `memRead`/`memWrite` sur adresses taguées (0x00 pile / 0x01 global / 0x02 heap) — ADR = passthrough de l'adresse passée en VAR, GET = `memWrite(arg1, memRead(arg0))`, PUT = `memWrite(arg0, arg1)` ; `builtinNparams`/`builtinHasResult` mises à jour (96→1/result, 97/98→2, 99→2/result).
+  - parser C + OC.Mod : membres SYSTEM déclarés avec un **nouveau marker `Type.anyType`** (« ANY » accepte n'importe quel type, règle en tête de `typeAssignable`/VAR-arg check) ; bug trouvé : les procs builtin sont identifiées par `mod == 255 && procIndex == id`, **pas** `o->modId`/`o->builtinId` (mkBuiltinProc renseigne `procIndex`).
+  - VM.Mod : consts 96–99, `BuiltinNparams`/`BuiltinHasResult`, `CallBuiltin` (96 = identité, 97/98 via `MemRead`/`MemWrite`).
+  - test `examples/SysAdr.Mod` (ADR/PUT/GET sur global, `VAL(LONGINT,x)`, `VAL(REAL, bits de 1.5)`, ADR champ record, ADR `arr[2]`, ADR `p^.b` via NEW) → sortie `99 99 / 99 1.5 / 70 8 / 55 / 3 44` identique sur **obvm C, natif ob2c+gcc, VM.Mod sur obvm**, et **OC.Mod émet un .obc octet-identique** au stage-0. Ajouté à `run_tests.sh` → **340/340 attendu** (32 ex × 8 phases + PASS-OC).
+  - docs : LANGAGE.md (API SYSTEM + sémantique VAL), FFI.md (§2 API, §3.6 out-params via ADR), TODO.md (case cochée).

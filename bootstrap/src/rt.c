@@ -782,6 +782,18 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       }
       break;
     }
+    case 96: /* SYSTEM.ADR(VAR x): LONGINT — the VAR arg is already the tagged address */
+      vm->stack[base] = arg[0];
+      break;
+    case 97: /* SYSTEM.GET(a, VAR v): v := mem[a] */
+      memWrite(vm, arg[1], memRead(vm, arg[0]));
+      break;
+    case 98: /* SYSTEM.PUT(a, v): mem[a] := v */
+      memWrite(vm, arg[0], arg[1]);
+      break;
+    case 99: /* SYSTEM.VAL(T, x): cell-level identity (parser emits no call; defensive) */
+      vm->stack[base] = arg[1];
+      break;
     default:
       vmRuntimeError(vm, "unknown builtin");
   }
@@ -807,6 +819,8 @@ int builtinHasResult(int id) {
     case 80: case 81: case 82: case 84: case 86: case 88: case 90: case 91: /* FFI w/ result */
     case 92: /* BYTECHK: 1 param, 1 result (value passes through, range-checked) */
     case 95: /* CALLCA */
+    case 96: /* SYSTEM.ADR */
+    case 99: /* SYSTEM.VAL (defensive) */
       return 1;
   }
   return 0;
@@ -835,6 +849,9 @@ int builtinNparams(int id) {
     case 92: return 1;            /* BYTECHK(v) */
     case 93: case 94: return 2;   /* PACK(x, n), UNPK(x, n) */
     case 95: return 3;            /* CALLCA(fn, n, argsPtr) */
+    case 96: return 1;            /* SYSTEM.ADR(VAR x) */
+    case 97: case 98: return 2;   /* SYSTEM.GET(a, VAR v), PUT(a, v) */
+    case 99: return 2;            /* SYSTEM.VAL(T, x) */
     /* 47 (ARGC), 49 (TICKS): 0 params -> default */
   }
   return 0;

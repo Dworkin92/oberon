@@ -253,7 +253,18 @@ PROCEDURE ARGC: INTEGER;                         (* nb d'arguments programme (ap
 PROCEDURE ARGV(i: INTEGER; VAR s: ARRAY OF CHAR); (* copie l'argument i dans s *)
 PROCEDURE TICKS: LONGINT;                        (* horloge en millisecondes *)
 PROCEDURE EXIT(code: INTEGER);                   (* termine avec ce code de retour *)
+PROCEDURE ADR(VAR x: ANY): LONGINT;              (* adresse de x (rapport §9.6) *)
+PROCEDURE GET(a: LONGINT; VAR x: ANY);           (* x := contenu mémoire à l'adresse a *)
+PROCEDURE PUT(a: LONGINT; x: LONGINT);           (* écrit x à l'adresse a *)
 ```
+
+`SYSTEM.VAL(T, x)` (rapport §9.6) est un **cast au niveau cellule**, traité par le
+compilateur : aucun code n'est émis, la valeur de `x` est reinterpretée comme `T`
+(ex. `SYSTEM.VAL(REAL, SYSTEM.REALBITS(1.5))`, `SYSTEM.VAL(LONGINT, x)`).
+`ADR` retourne l'adresse interne taguée (pile / globale / tas) ; `GET`/`PUT`
+y accèdent par cellule 64 bits. Ces procédures ouvrent la porte au FFI
+(out-params C, voir `docs/FFI.md`) — à manipuler avec précaution.
+
 
 `ARGC` et `TICKS` sont aussi appelables sans parenthèses (`SYSTEM.ARGC`).
 Les arguments programme sont ceux passés à `obvm` après le fichier `.obc`
@@ -342,7 +353,8 @@ le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances
 
 - `DISPOSE` existe avec **free-list** (pas de GC) : un bloc libéré est réutilisé par le prochain `NEW`/`ALLOC_ARRAY` de taille compatible (first-fit avec découpe).
 - `WITH p: T DO … END` **(ext)** : `p` (variable `POINTER TO Record`) a le type statique `POINTER TO T` dans le corps, avec vérification de type à l'exécution (`CHECKTYPE`, erreur « type guard failed »). Multi-gardes `WITH a: T, b: U DO … END` supportées.
-- Paramètres record **valeur** refusés (utiliser `VAR`) ; `SYSTEM.VAL/ADR/GET/PUT` non implémentés (pas de besoin réel constaté — `PROCV`/`PROCC` couvrent le besoin de casts).
+- Paramètres record **valeur** refusés (utiliser `VAR`). `SYSTEM.VAL/ADR/GET/PUT` sont
+  implémentés (voir `SYSTEM` ci-dessus) ; `SYSTEM.SIZE` n'est pas implémenté.
 - `SET` limité à 32 éléments ; `CHAR` = point de code (32 bits).
 - Conversion implicite `INTEGER` → `REAL` **(ext)** : dans `+ - * /`, les comparaisons, l'assignation, les arguments valeur et `RETURN` — un opérande `INTEGER` est converti (`I2F`) quand l'autre côté est `REAL`. `DIV`/`MOD` restent strictement entiers ; `LONGINT` ne se convertit pas en `REAL` implicitement.
 - Le signe unaire n'est autorisé qu'en tête de `SimpleExpr` (donc `7 DIV (-2)`, pas `7 DIV -2`).

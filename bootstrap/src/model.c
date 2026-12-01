@@ -4,6 +4,7 @@ Type *typeInt, *typeReal, *typeBool, *typeChar, *typeSet, *typeNil, *typeLongint
 Type *typeProc0;
 Type *typeCharArrayAny;
 Type *typeAnyPointer;
+Type *typeAny;
 int gTypeStamp = 1; /* never 0: fresh types have visited==0 and must not match the stamp at parse time */
 Obj *scopeStack[64];
 int scopeTop = -1;
@@ -24,6 +25,9 @@ void initBasicTypes(void) {
   typeAnyPointer = newType(TK_POINTER);
   strcpy(typeAnyPointer->name, "ANYPOINTER");
   typeAnyPointer->anyPointer = 1;
+  typeAny = newType(TK_UNDEF);
+  strcpy(typeAny->name, "ANY");
+  typeAny->anyType = 1;
   typeProc0 = newType(TK_PROC); /* PROCEDURE() with no params/result: for PROCV/PROCC casts */
   strcpy(typeProc0->name, "PROCEDURE()");
 }
@@ -78,6 +82,7 @@ int typeEquals(Type *a, Type *b) {
 
 int typeAssignable(Type *dst, Type *src) {
   if (!dst || !src) return 0;
+  if (dst->anyType) return 1; /* marker ANY accepts anything */
   if (typeEquals(dst, src)) return 1;
   if (dst->kind == TK_POINTER && src->kind == TK_NIL) return 1;
   if (dst->kind == TK_PROC && src->kind == TK_NIL) return 1; /* NIL assignable to proc var */

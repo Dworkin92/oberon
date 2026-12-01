@@ -55,6 +55,7 @@ CONST
   B_FFI_CALLC=80; B_FFI_LOADLIB=81; B_FFI_SYMBOL=82; B_FFI_FREELIB=83;
   B_FFI_CSTR=84; B_FFI_STR=85; B_FFI_MALLOC=86; B_FFI_FREE=87; B_FFI_PEEK=88; B_FFI_POKE=89;
   B_FFI_GETENV=90; B_FFI_EXEPATH=91; B_BYTECHK=92; B_PACK=93; B_UNPK=94; B_FFI_CALLCA=95;
+  B_SYS_ADR=96; B_SYS_GET=97; B_SYS_PUT=98; B_SYS_VAL=99;  (* ADR/GET/PUT/VAL, report §9.6 *)
 
   M_VAL=0; M_ADDR=1; M_VARARG=2;
 
@@ -103,7 +104,7 @@ TYPE
   TypeDesc = RECORD
     kind: INTEGER;
     name: StrRef;
-    isStringLit, anyCharArray, anyPointer, isOpen: BOOLEAN;
+    isStringLit, anyCharArray, anyPointer, isOpen, anyType: BOOLEAN;
     elem: Type;                        (* ARRAY *)
     ndim: INTEGER; dims: ARRAY MAXDIM OF INTEGER; total: INTEGER;
     base: Type; fields: Field; nfields, payload, tag: INTEGER;  (* RECORD *)
@@ -149,7 +150,7 @@ VAR
   scopeStack: ARRAY 64 OF Obj;
   scopeTop: INTEGER;
   typeInt, typeReal, typeBool, typeChar, typeSet, typeNil, typeLongint, typeByte: Type;
-  typeProc0, typeCharArrayAny, typeAnyPointer: Type;
+  typeProc0, typeCharArrayAny, typeAnyPointer, typeAny: Type;
   builtinOut, builtinIn, builtinFiles, builtinSystem: Obj;
   withShadows: ARRAY 64 OF Obj; nWithShadows: INTEGER;
 
@@ -413,6 +414,7 @@ BEGIN
   t.kind := kind;
   t.name^[0] := 0X;
   t.isStringLit := FALSE; t.anyCharArray := FALSE; t.anyPointer := FALSE; t.isOpen := FALSE;
+  t.anyType := FALSE;
   t.elem := NIL; t.ndim := 0; t.total := 1;
   t.base := NIL; t.fields := NIL; t.nfields := 0; t.payload := 0; t.tag := 0;
   t.to := NIL; t.params := NIL; t.nparams := 0; t.result := NIL;
@@ -437,7 +439,8 @@ BEGIN
   typeCharArrayAny.anyCharArray := TRUE;
   typeAnyPointer := NewType(TK_POINTER); CopyStr("ANYPOINTER", typeAnyPointer.name);
   typeAnyPointer.anyPointer := TRUE;
-  typeProc0 := NewType(TK_PROC); CopyStr("PROCEDURE()", typeProc0.name)
+  typeProc0 := NewType(TK_PROC); CopyStr("PROCEDURE()", typeProc0.name);
+  typeAny := NewType(TK_UNDEF); CopyStr("ANY", typeAny.name); typeAny.anyType := TRUE
 END InitBasicTypes;
 
 PROCEDURE TypeElemCells(e: Type): INTEGER;
@@ -498,6 +501,7 @@ PROCEDURE TypeAssignable(dst, src: Type): BOOLEAN;
 VAR r: Type;
 BEGIN
   IF (dst = NIL) OR (src = NIL) THEN RETURN FALSE END;
+  IF dst.anyType THEN RETURN TRUE END;  (* marker ANY accepts anything *)
   IF TypeEquals(dst, src) THEN RETURN TRUE END;
   IF (dst.kind = TK_POINTER) & (src.kind = TK_NIL) THEN RETURN TRUE END;
   IF (dst.kind = TK_PROC) & (src.kind = TK_NIL) THEN RETURN TRUE END;
@@ -894,6 +898,15 @@ BEGIN
   o := MkBuiltinProc("GETENV", B_FFI_GETENV, 2, t2, zv); o.typ := typeBool; AppendMember(mh, mt, o);
   t1[0] := typeCharArrayAny;
   o := MkBuiltinProc("EXEPATH", B_FFI_EXEPATH, 1, t1, vv); o.typ := typeInt; AppendMember(mh, mt, o);
+  (* SYSTEM.ADR/GET/PUT/VAL (Oberon-07 report §9.6) *)
+  t1[0] := typeAny;
+  o := MkBuiltinProc("ADR", B_SYS_ADR, 1, t1, vv); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t2[0] := typeLongint; t2[1] := typeAny; zv[0] := 0; zv[1] := 1;
+  AppendMember(mh, mt, MkBuiltinProc("GET", B_SYS_GET, 2, t2, zv));
+  t2[0] := typeLongint; t2[1] := typeLongint; zv[0] := 0; zv[1] := 0;
+  AppendMember(mh, mt, MkBuiltinProc("PUT", B_SYS_PUT, 2, t2, zv));
+  t2[0] := typeAny; t2[1] := typeAny;
+  o := MkBuiltinProc("VAL", B_SYS_VAL, 2, t2, zv); o.typ := typeAny; AppendMember(mh, mt, o);
   system.members := mh; builtinSystem := system
 END MakeBuiltinModules;
 
@@ -1932,6 +1945,11 @@ BEGIN
       RETURN typeBool
   | S_IDENT:
       o := ReadFirstIdent(mod);
+      IF (mod = 255) & (o.procIndex = B_SYS_VAL) THEN
+        (* SYSTEM.VAL(T, x): cell-level cast, no code emitted; result type = T *)
+        Expect(S_LPAREN); rt := ParseQualType(); Expect(S_COMMA);
+        t := ParseExpression(); Expect(S_RPAREN); RETURN rt
+      END;
       IF o.modId = -1 THEN
         CASE o.builtinId OF
           PD_ABS:
@@ -2127,7 +2145,7 @@ BEGIN
         ELSE
           at := ParseDesignator(M_ADDR, a, m2)
         END;
-        ok := TypeEquals(p.typ, at) OR
+        ok := p.typ.anyType OR TypeEquals(p.typ, at) OR
               ((p.typ.kind = TK_ARRAY) & p.typ.anyCharArray &
                (at.kind = TK_ARRAY) & (at.elem.kind = TK_CHAR)) OR
               ((p.typ.kind = TK_ARRAY) & p.typ.anyCharArray &

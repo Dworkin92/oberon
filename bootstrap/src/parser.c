@@ -29,7 +29,8 @@ enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
        B_FFI_CSTR, B_FFI_STR, B_FFI_MALLOC, B_FFI_FREE, B_FFI_PEEK, B_FFI_POKE,
        B_FFI_GETENV = 90, B_FFI_EXEPATH,
        B_BYTECHK = 92, B_PACK, B_UNPK, /* Oberon-07 BYTE range check + PACK/UNPK (append-only) */
-       B_FFI_CALLCA = 95 }; /* CALLCA(fn, n, argsPtr): args via tableau int64 (append-only) */
+       B_FFI_CALLCA = 95, /* CALLCA(fn, n, argsPtr): args via tableau int64 (append-only) */
+       B_SYS_ADR = 96, B_SYS_GET, B_SYS_PUT, B_SYS_VAL }; /* SYSTEM.ADR/GET/PUT/VAL (append-only) */
 
 #define M_VAL 0
 #define M_ADDR 1
@@ -289,6 +290,15 @@ static void makeBuiltinModules(void) {
   { int v1b[1] = {1};
     *st = mkBuiltinProc("EXEPATH", B_FFI_EXEPATH, 1, v1b, (Type *[]){typeCharArrayAny});
     (*st)->type = typeInt; st = &(*st)->next; }
+  /* SYSTEM.ADR/GET/PUT/VAL (Oberon-07 report §9.6) */
+  { int vadr[1] = {1};
+    *st = mkBuiltinProc("ADR", B_SYS_ADR, 1, vadr, (Type *[]){typeAny}); (*st)->type = typeLongint; st = &(*st)->next; }
+  { int vget[2] = {0, 1};
+    *st = mkBuiltinProc("GET", B_SYS_GET, 2, vget, (Type *[]){typeLongint, typeAny}); st = &(*st)->next; }
+  { int vput[2] = {0, 0};
+    *st = mkBuiltinProc("PUT", B_SYS_PUT, 2, vput, (Type *[]){typeLongint, typeLongint}); st = &(*st)->next; }
+  { int vval[2] = {0, 0};
+    *st = mkBuiltinProc("VAL", B_SYS_VAL, 2, vval, (Type *[]){typeAny, typeAny}); (*st)->type = typeAny; st = &(*st)->next; }
   builtinSystem = system;
 }
 
@@ -1339,6 +1349,15 @@ static Type *parseFactor(void) {
     case S_IDENT: {
       int mod;
       Obj *o = readFirstIdent(&mod);
+      if (mod == 255 && o->procIndex == B_SYS_VAL) {
+        /* SYSTEM.VAL(T, x): cell-level cast, no code emitted; result type = T */
+        expect(S_LPAREN);
+        Type *rt = parseQualType();
+        expect(S_COMMA);
+        t = parseExpression();
+        expect(S_RPAREN);
+        return rt;
+      }
       if (o->modId == -1) {
         /* predefined function-like */
         switch (o->builtinId) {
@@ -1578,7 +1597,7 @@ static void parseArgsList(Obj *params, const char *nm) {
         Type *at = parseDesignator(
           (p->type->kind == TK_ARRAY) ? M_VARARG : M_ADDR, /* record VAR arg: payload addr (hdr applied) */
           a, m2);
-        int ok = typeEquals(p->type, at) ||
+        int ok = p->type->anyType || typeEquals(p->type, at) ||
                  (p->type->kind == TK_ARRAY && p->type->anyCharArray &&
                   at->kind == TK_ARRAY && at->elem->kind == TK_CHAR) ||
                  (p->type->kind == TK_ARRAY && p->type->anyCharArray &&

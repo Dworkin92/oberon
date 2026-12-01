@@ -3,7 +3,7 @@
 > **Règle d'or** : mettre ce fichier à jour à chaque fin de session (état, tests, prochaine étape).
 > Tout l'état du projet vit dans le dépôt ; une nouvelle session repart d'ici.
 
-## État actuel (29/11/2026, soir — vérifié) : 332/332 tests, build/ à la racine (make / build.cmd), obcc+obcvm, MIN/MAX + &/OR court-circuit, FFI portable
+## État actuel (01/12/2026 — vérifié) : 340/340 tests attendu, build/ à la racine (make / build.cmd), obcc+obcvm, MIN/MAX + &/OR court-circuit, FFI portable, **SYSTEM.ADR/GET/PUT/VAL implémentés (builtins 96–98, VAL = cas parser)**
 
 Chaîne complète **compilateur Oberon-07 → bytecode `.obc` → VM maison**, stage-0 en C,
 plus VM réécrite en Oberon **en threaded code**, et **auto-hébergement atteint** :
@@ -60,7 +60,7 @@ make                                # Linux/MSYS2 (Makefile racine) ; sous Windo
                                     # -> build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} + build/lib + build/include
                                     # build/lib/liboberon.dll : penser à ajouter build/lib au PATH (Windows)
 cd bootstrap
-./tests/run_tests.sh                # 332/332 attendu ; « passed: 332  failed: 0 » (lent : arrière-plan)
+./tests/run_tests.sh                # 340/340 attendu ; « passed: 340  failed: 0 » (lent : arrière-plan)
 ../build/bin/obc examples/Hello.Mod        # compile (.obc à côté du .Mod ; imports compilés aussi)
 ../build/bin/obvm examples/Hello.obc       # exécute sur la VM C
 ../build/bin/obdis examples/Hello.obc      # désassemble
@@ -98,7 +98,8 @@ les entrées de la variable d'environnement (séparateur `;` Windows / `:` POSIX
   le payload → le parser émet `OP_AADD` (payload + index), PAS `OP_ELEM_ADDR` (qui attend une
   réf heap nue) — flag `addrIsPayload` dans `parseDesignator` (parser.c). Bug 28/11 (crash
   `OCS.RecordTok` sur `t.name[i]`).
-- Cellules 64 bits ; adresses taggées (octet haut : 0x00 pile / 0x01 global / 0x02 tas).
+- Cellules 64 bits ; adresses taggées (octet haut : 0x00 pile / 0x01 global / 0x02 tas / 0x03 proc).
+- **Builtins append-only** : derniers ids = 92 BYTECHK, 93 PACK, 94 UNPK, 95 CALLCA, **96 ADR, 97 GET, 98 PUT, 99 VAL** (01/12, §9.6). **Piège** : une proc de module builtin (mod=255) s'identifie par **`mod == 255 && procIndex == id`** — `mkBuiltinProc` renseigne `procIndex`, PAS `builtinId` (réservé aux prédéfinis `modId == -1`). `VAL` = cas spécial parser (aucun code émis). ADR/GET/PUT passent par `memRead`/`memWrite` (rt.c) sur adresses taguées ; marker `Type.anyType` (« ANY » accepte tout).
 - **Adresse globale = gid absolu** résolu à la création (pas l'index d'import local) — sinon les `VAR`
   cross-module lisent le mauvais module. Idem dans `VM.Mod`. Max 256 modules.
 - Tas : **free-list first-fit + découpe** (bloc libre = `[0, taille, suivant]`) dans `rt.c` et `VM.Mod` ;
@@ -117,14 +118,16 @@ LONGINT 64 bits, procédures-fonctions avec `RETURN expr`, littéraux `'c'`, app
 **types procéduraux + closures** (`TYPE P = PROCEDURE(...)[: T]`, `VAR f: P`, `f := Proc`,
 `f(args)`, `f = NIL`, `RETURN Proc`, proc imbriquée = closure avec état capturé persistant),
 module `SYSTEM`
-(BAND/BOR/BXOR/BNOT/LSH/ROT/BIT/ARGC/ARGV/TICKS/EXIT, casts L2I/REALBITS/BITSREAL/I2REAL),
+(BAND/BOR/BXOR/BNOT/LSH/ROT/BIT/ARGC/ARGV/TICKS/EXIT, casts L2I/REALBITS/BITSREAL/I2REAL,
+FFI CALLC/CALLCA/LOADLIB/SYMBOL/… ids 80–95, **ADR/GET/PUT/VAL** §9.6 ids 96–99 — VAL = cast
+cellule sans code émis, ADR/GET/PUT = accès mémoire brut sur adresses taguées, voir docs/FFI.md §3.6),
 superinstruction `OP_JUMPTABLE` pour les `CASE` denses.
 
 ## Prochaine étape — ✅ **groupe C terminé le 29/11 : OC.Mod émet du C, point fixe natif atteint**
 
 `obvm OC.obc X.Mod -c [-e|--embed] -o X.c` → `gcc -O2 -Isrc X.c src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm`.
 **Point fixe C vérifié** : `obvm OC.obc OC.Mod -c -o OC.c` → gcc → `oc2.exe` → `oc2.exe OC.obc OC.Mod -c -o OC.c` → `cmp` identique ; oc2 recompile Primes byte-identique. Phase `PASS-OCC` dans run_tests.sh (31 exemples). `--embed` OC fonctionne (exe autonome sans .obc).
-Reste optionnel : `SYSTEM.VAL/ADR/GET/PUT` seulement si besoin réel ; superinstructions côté VM.Mod.
+Reste optionnel : superinstructions côté VM.Mod. ✅ **01/12 : `SYSTEM.ADR/GET/PUT/VAL` faits** (builtins 96–98 + cas spécial parser VAL, marker `Type.anyType`, test `SysAdr.Mod`, docs FFI.md §3.6). Prochaine grosse étape : GUI dans le dépôt séparé `oberon-gui` (SDL2 + Nuklear, `lib/Gui.Mod` pur Oberon via FFI).
 
 Pièges OC.Mod (ne pas régresser) : **jamais de champ tableau inline de record (t.name) passé
 en param open array** — les `name` sont des `StrRef = POINTER TO ARRAY … OF CHAR` ; `&`/`OR`

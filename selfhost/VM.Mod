@@ -68,6 +68,7 @@ CONST
   B_FFI_GETENV = 90; B_FFI_EXEPATH = 91;
   B_BYTECHK = 92; B_PACK = 93; B_UNPK = 94;  (* Oberon-07 BYTE check, PACK/UNPK *)
   B_FFI_CALLCA = 95;  (* CALLCA(fn, n, argsPtr) *)
+  B_SYS_ADR = 96; B_SYS_GET = 97; B_SYS_PUT = 98; B_SYS_VAL = 99;  (* ADR/GET/PUT/VAL, report §9.6 *)
 
   (* --- type kinds (bootstrap/src/model.h) --- *)
   TK_ARRAY = 7; TK_RECORD = 8; TK_POINTER = 9; TK_LONGINT = 10; TK_PROC = 11; TK_BYTE = 12;
@@ -756,6 +757,8 @@ BEGIN
   | 92: RETURN 1                        (* BYTECHK *)
   | 93, 94: RETURN 2                    (* PACK, UNPK *)
   | 95: RETURN 3                        (* CALLCA(fn, n, argsPtr) *)
+  | 96: RETURN 1                        (* ADR *)
+  | 97, 98, 99: RETURN 2                (* GET, PUT, VAL *)
   ELSE RETURN 0 (* 4, 47, 49 *)
   END
 END;
@@ -765,7 +768,7 @@ BEGIN
   CASE id OF
     20, 21, 23, 25, 27, 28, 29, 31, 32,
     40, 41, 42, 43, 44, 45, 46, 47, 49, 51, 52, 53, 54,
-    80, 81, 82, 84, 86, 88, 90, 91, 92, 95: RETURN 1  (* FFI with result; 92 = BYTECHK, 95 = CALLCA *)
+    80, 81, 82, 84, 86, 88, 90, 91, 92, 95, 96, 99: RETURN 1  (* 92 = BYTECHK, 95 = CALLCA, 96 = ADR, 99 = VAL *)
   ELSE RETURN 0
   END
 END;
@@ -877,6 +880,9 @@ BEGIN
   | 52: stack[base] := SYSTEM.REALBITS(SYSTEM.BITSREAL(stack[base]))            (* SYSTEM.REALBITS *)
   | 53: stack[base] := SYSTEM.REALBITS(SYSTEM.BITSREAL(stack[base]))            (* SYSTEM.BITSREAL *)
   | 54: stack[base] := SYSTEM.REALBITS(SYSTEM.I2REAL(SYSTEM.L2I(stack[base])))  (* SYSTEM.I2REAL *)
+  | 96: (* SYSTEM.ADR: identity — the tagged address is already the argument *)
+  | 97: MemWrite(stack[base+1], MemRead(stack[base]))                         (* SYSTEM.GET *)
+  | 98: MemWrite(stack[base], stack[base+1])                                  (* SYSTEM.PUT *)
   | 95: stack[base] := SYSTEM.CALLCA(stack[base], SYSTEM.L2I(stack[base+1]), stack[base+2])  (* FFI CALLCA *)
   | 92: (* BYTECHK(v): range 0..255, value passes through *)
       v := stack[base];

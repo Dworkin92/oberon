@@ -40,7 +40,7 @@
   - `CAP(c)` prédéfini — expansion inline (opcodes existants, aucun opcode nouveau) — test `CapDemo.Mod`
   - → **112/112** (28 ex × 4 moteurs). `WITH` conservé comme extension (hors rapport mais testé).
   - **`FORWARD`** (28/11, Oberon-07) : `PROCEDURE P(...); FORWARD;` — déclaration différée, déclaration réelle avec corps plus tard dans la même portée (mutual recursion) — `S_FORWARD`=65 (append-only), `Obj.forward` dans model.h, parser C + OC.Mod — test `examples/Fwd.Mod` (31e exemple) → **151/151** avec OC.Mod.
-- [ ] `SYSTEM.VAL/ADR/GET/PUT` — pas de besoin réel constaté (PROCV/PROCC couvrent les casts) ; à rouvrir si OC.Mod en a besoin
+- [x] `SYSTEM.VAL/ADR/GET/PUT` — **01/12** : `ADR(VAR x: ANY): LONGINT`, `GET(a, VAR x: ANY)`, `PUT(a, x: LONGINT)` en vrais builtins (ids 96–98), `VAL(T, x)` cas spécial parser (identité cellule, aucun code) ; `Type.anyType` marker dans model.c/OC.Mod ; test `examples/SysAdr.Mod` → 340/340. Ouvre le FFI aux out-params (voir docs/FFI.md §3.4).
 
 ### B. OC.Mod émettant du bytecode d'abord — ✅ terminé le 28/11 (soir)
 
