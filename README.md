@@ -149,7 +149,7 @@ virtuelle** (`obvm`).
      VM.Mod                 la VM écrite en Oberon (étape 4), compilée par bootstrap/obc
 ```
 
-Actuellement le bootstrap, tout comme le module de compilation, produise le même bytecode obc
+Actuellement le bootstrap, tout comme le module de compilation, produisent le même bytecode obc
 à l'octet prêt. Nous sommes maintenant dans un état stabilisé  dans lequel nous pouvons ne plus
 avoir à répercuter les modifications apportées à OC.Mod dans le bootstrap 
 
