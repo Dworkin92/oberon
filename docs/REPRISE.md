@@ -31,11 +31,17 @@ a été refactorisé sur curseur mémoire (`Rd` + `loadModuleMem` dans module.c)
 peek de la section consts ne consomme PAS d'octet (pas de `pos++`) ; dans `OBERON_PATH`
 les chemins doivent être au format **Windows** (`C:/...`) pour les exes natifs — MSYS ne
 traduit pas les variables d'env arbitraires (run_tests.sh calcule `WINROOT`).
-**Tas** (29/11) : runtime C = **8192 cellules initial par défaut** (64 Ko), plancher
-configurable : `OBERON_HEAP` (env, cellules, suffixes K/M/G) > `oberon.prop` (clé `heap=`,
-CWD puis `$OBERON_HOME`) — puis **croissance dynamique ×2** au-delà (illimité en pratique).
-VM.Mod = `HEAPSIZE` fixe 1M cellules (8 Mo, compile-time). Chaque NEW remet le bloc à
-zéro (coût en écritures sur les très gros blocs réutilisés).
+**Tas** (01/12) : runtime C = **8192 cellules initial par défaut** (64 Ko), plancher
+configurable : `OBERON_HEAP` (env, cellules, suffixes K/M/G) > **fichier par appli
+`X.props` à côté de `X.obc`** (01/12 ; embarqué : `<exe>.props` à côté de l'exe) >
+`oberon.prop` global (clé `heap=`, CWD puis `$OBERON_HOME`) — puis **croissance
+dynamique ×2** au-delà (illimité en pratique). Helpers : `obPropFileLong`/`obPropLongApp`/
+`obAppPropsPath` (module.c), `gAppProps` dans rt.c ; observable via builtin
+**`SYSTEM.HEAPCAP()` = id 100** (append-only ; VM.Mod retourne son `HEAPSIZE`).
+VM.Mod = `HEAPSIZE` fixe 1M cellules (8 Mo, compile-time — extensible à la demande :
+voir TODO.md, étude 02/12). Chaque NEW remet le bloc à
+zéro (coût en écritures sur les très gros blocs réutilisés). Test props dans
+run_tests.sh (4 cas : app file / env / défaut / natif).
 
 ```
 oberon/

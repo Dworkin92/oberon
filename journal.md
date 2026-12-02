@@ -206,3 +206,10 @@
 - **Bench compilateurs (4 colonnes, .obc octet-identique vérifié par cmp)** sur `Bench2.Mod` (54 Ko, 200 procs) : `obc.exe` C ≈ **80 ms** ; `obcc.exe` (OC.Mod→C→gcc natif) ≈ **233 ms** (×3) ; `obvm OC.obc` (OC.Mod sur VM C) ≈ **466 ms** (×6) ; `obcvm OC.obc` (OC.Mod sur VM.Mod natif) ≈ **12,9 s** (×160). Sur OC.Mod lui-même : 90 ms / 450 ms / 1,35 s / ~49 s. Conclusion : la chaîne 100 % Oberon (compilateur sur VM Oberon) fonctionne et produit le même bytecode, mais coûte ~2 niveaux d'interprétation — le chemin performant reste obc (C) ou obcc (natif).
 
 - **01/12 (soir, 2) — revert du tas géant de VM.Mod** : le tas invité revient à un **tableau statique de HEAPSIZE=1M cellules** (état initial). Le tas `NEW(heap)` de 64M cellules (testé pour faire tourner OC.obc sur VM.Mod : bench colonne 4 = 12,9 s sur Bench2, .obc identique) est retiré — trop gourmand en commit mémoire. Les limites `MAXPROC/MAXTYPE/MAXSTR` = 256/256/1024 sont **conservées** (elles ne coûtent que quelques dizaines de Ko). À l'étude le 02/12 : tas VM.Mod extensible à la demande (arg / env / oberon.prop) — voir TODO.md.
+
+- **01/12 (soir, 3) — fichier de propriétés PAR APPLICATION + SYSTEM.HEAPCAP** :
+  - `module.c` : `obPropFileLong` (un fichier), `obPropLongApp` (global puis override par fichier app), `obAppPropsPath` (`<dir>/<name>.props` à côté du .obc ; embarqué : `<exedir>/<exebase>.props` via `obExePath`).
+  - `rt.c` : `gAppProps` renseigné par `vmLoad` (depuis le chemin du .obc) / `vmLoadMem` (depuis l'exe) avant `vmInit` ; plancher du tas = `obPropLongApp("heap", 8192, gAppProps)`, puis `OBERON_HEAP` écrase tout. **Précédence : OBERON_HEAP > X.props > oberon.prop (CWD puis $OBERON_HOME) > 8192** — vérifié à la main (8192 / 262144 / 65536 / 131072).
+  - builtin append-only **`SYSTEM.HEAPCAP(): LONGINT` = id 100** dans les 3 strates (parser.c, rt.c, VM.Mod `HEAPSIZE`, OC.Mod) — rend le tas observable.
+  - test `examples/HeapProp.Mod` + 4 cas dans run_tests.sh (props app, env, défaut, natif ob2c+gcc).
+  - Note : le tas de **VM.Mod** reste `HEAPSIZE` compile-time (1M) — l'extension à la demande via props/env reste à l'étude (02/12, TODO.md).

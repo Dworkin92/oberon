@@ -246,6 +246,22 @@ heap = 1M
 OBERON_HEAP=64M obvm GrosProg.obc    # prioritaire sur oberon.prop
 ```
 
+### 5.1 Fichier de propriétés **par application** (`X.props`)
+
+En plus du `oberon.prop` global, chaque application peut avoir son propre fichier
+à côté de son `.obc` : `GrosProg.obc` → **`GrosProg.props`** dans le même répertoire
+(pour un exécutable embarqué `prog.exe` : `prog.props` à côté de l'exe).
+Même format `key=value` ; le fichier application **écrase clé par clé** le global.
+
+```properties
+# GrosProg.props — ne s'applique qu'à GrosProg.obc
+heap = 256M
+```
+
+Ordre de priorité final : `OBERON_HEAP` (env) > `X.props` (application) >
+`oberon.prop` (global : CWD puis `$OBERON_HOME`) > défaut. Test :
+`examples/HeapProp.Mod` affiche la capacité du tas via `SYSTEM.HEAPCAP()`.
+
 Laisser le tas petit par défaut garde la VM rapide ; ne l'augmenter que pour les
 programmes gourmands en données.
 

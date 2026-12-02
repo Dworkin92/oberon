@@ -429,14 +429,19 @@ static VMMod *loadMod(VM *vm, const char *name, const char *dir, int *tc) {
   return loadModMem(vm, lm, dir, tc);
 }
 
+/* per-application properties file (e.g. OC.props next to OC.obc, or <exe>.props
+   next to an embedded exe), set by vmLoad/vmLoadMem before vmInit */
+static char gAppProps[700];
+
 static VM *vmInit(void) {
   initBasicTypes();
   VM *vm = calloc(1, sizeof(VM));
   /* initial heap (floor only — the heap grows dynamically x2 beyond it):
-     default 8192 cells (64 KB); configurable via oberon.prop key "heap"
-     (CWD, then $OBERON_HOME) and overridden by the OBERON_HEAP env var
-     (cells, K/M/G suffixes ok) */
-  long heap0 = obPropLong("heap", 8192);
+     default 8192 cells (64 KB); configurable via key "heap" in the global
+     oberon.prop (CWD, then $OBERON_HOME/oberon.prop), overridden per-key by the
+     application file (X.props next to X.obc), and by the OBERON_HEAP env var
+     (cells, K/M/G suffixes ok) which wins over everything */
+  long heap0 = obPropLongApp("heap", 8192, gAppProps[0] ? gAppProps : NULL);
   const char *e = getenv("OBERON_HEAP");
   if (e && e[0]) heap0 = obParseSize(e);
   if (heap0 < 1024) heap0 = 1024;
@@ -455,6 +460,7 @@ static VM *vmInit(void) {
 }
 
 VM *vmLoad(const char *mainObcPath) {
+  obAppPropsPath(gAppProps, sizeof gAppProps, mainObcPath); /* <dir>/<name>.props */
   VM *vm = vmInit();
   /* dir of main file */
   char dir[600];
@@ -483,6 +489,7 @@ VM *vmLoad(const char *mainObcPath) {
 /* load the main module from an embedded .obc byte array (ob2c --embed);
    imports still resolve from the search path starting at `dir` */
 VM *vmLoadMem(const unsigned char *data, size_t len, const char *dir) {
+  obAppPropsPath(gAppProps, sizeof gAppProps, NULL); /* embedded: <exedir>/<exebase>.props */
   VM *vm = vmInit();
   LoadedModule *lm = loadModuleMem(data, len);
   if (!lm) {
@@ -794,6 +801,9 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     case 99: /* SYSTEM.VAL(T, x): cell-level identity (parser emits no call; defensive) */
       vm->stack[base] = arg[1];
       break;
+    case 100: /* SYSTEM.HEAPCAP(): capacity of the VM heap in cells (floor from props/env; grows x2) */
+      vm->stack[base] = (Cell)vm->heapCap;
+      break;
     default:
       vmRuntimeError(vm, "unknown builtin");
   }
@@ -821,6 +831,7 @@ int builtinHasResult(int id) {
     case 95: /* CALLCA */
     case 96: /* SYSTEM.ADR */
     case 99: /* SYSTEM.VAL (defensive) */
+    case 100: /* SYSTEM.HEAPCAP */
       return 1;
   }
   return 0;

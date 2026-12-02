@@ -249,9 +249,12 @@ Y copier également
   en cellules de 8 octets, suffixes `K`/`M`/`G` acceptés (défaut : 8192 = 64 Ko,
   minimum 1024). Le tas croît ensuite automatiquement (×2) autant que nécessaire,
   donc cette valeur n'est qu'un plancher de démarrage rapide. Priorité :
-  `OBERON_HEAP` > fichier **`oberon.prop`** (clé `heap=...`, cherché dans le
-  répertoire courant puis dans `$OBERON_HOME`) > défaut 8192.
-  Ex. `oberon.prop` : `# config\nheap=64M`. Le tas de VM.Mod (VM écrite en Oberon)
+  `OBERON_HEAP` > fichier **par application** `X.props` (à côté de `X.obc`, ou
+  `<exe>.props` à côté d'un exécutable embarqué) > fichier global **`oberon.prop`**
+  (clé `heap=...`, répertoire courant puis `$OBERON_HOME`) > défaut 8192.
+  Ex. `oberon.prop` : `# config\nheap=64M` ; ex. `OC.props` à côté de `OC.obc` :
+  `heap=256M` (ne s'applique qu'à OC). Test : `examples/HeapProp.Mod` affiche
+  `SYSTEM.HEAPCAP()`. Le tas de VM.Mod (VM écrite en Oberon)
   est un tableau fixe compilé dans VM.Mod : `HEAPSIZE` = 1 048 576 cellules (8 Mo).
 
 FFI : les DLL externes (ex. `sqlite3.dll`) sont chargées **à l'exécution** via

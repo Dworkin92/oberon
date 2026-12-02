@@ -30,7 +30,7 @@ enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
        B_FFI_GETENV = 90, B_FFI_EXEPATH,
        B_BYTECHK = 92, B_PACK, B_UNPK, /* Oberon-07 BYTE range check + PACK/UNPK (append-only) */
        B_FFI_CALLCA = 95, /* CALLCA(fn, n, argsPtr): args via tableau int64 (append-only) */
-       B_SYS_ADR = 96, B_SYS_GET, B_SYS_PUT, B_SYS_VAL }; /* SYSTEM.ADR/GET/PUT/VAL (append-only) */
+       B_SYS_ADR = 96, B_SYS_GET, B_SYS_PUT, B_SYS_VAL, B_SYS_HEAPCAP }; /* SYSTEM.ADR/GET/PUT/VAL/HEAPCAP (append-only) */
 
 #define M_VAL 0
 #define M_ADDR 1
@@ -299,6 +299,7 @@ static void makeBuiltinModules(void) {
     *st = mkBuiltinProc("PUT", B_SYS_PUT, 2, vput, (Type *[]){typeLongint, typeLongint}); st = &(*st)->next; }
   { int vval[2] = {0, 0};
     *st = mkBuiltinProc("VAL", B_SYS_VAL, 2, vval, (Type *[]){typeAny, typeAny}); (*st)->type = typeAny; st = &(*st)->next; }
+  *st = mkBuiltinProc("HEAPCAP", B_SYS_HEAPCAP, 0, NULL, NULL); (*st)->type = typeLongint; st = &(*st)->next;
   builtinSystem = system;
 }
 

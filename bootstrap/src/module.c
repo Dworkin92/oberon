@@ -103,6 +103,30 @@ long obParseSize(const char *s) { /* number with optional K/M/G suffix */
   return v;
 }
 
+/* read key=value from ONE properties file; *found set if the key was present */
+long obPropFileLong(const char *path, const char *key, long dflt, int *found) {
+  if (found) *found = 0;
+  FILE *f = fopen(path, "r");
+  if (!f) return dflt;
+  char line[512];
+  size_t klen = strlen(key);
+  long val = dflt;
+  while (fgets(line, sizeof line, f)) {
+    char *s = line;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s == '#' || *s == '!' || *s == '\n' || *s == '\r' || *s == 0) continue;
+    if (strncmp(s, key, klen) != 0 || (s[klen] != '=' && s[klen] != ':')) continue;
+    s += klen + 1;
+    char *e = s + strlen(s);
+    while (e > s && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
+    val = obParseSize(s);
+    if (found) *found = 1;
+    break;
+  }
+  fclose(f);
+  return val;
+}
+
 long obPropLong(const char *key, long dflt) {
   char path[700], home[600];
   const char *cands[2];
@@ -110,27 +134,48 @@ long obPropLong(const char *key, long dflt) {
   obOberonHome(home, sizeof home);
   snprintf(path, sizeof path, "%s/oberon.prop", home);
   cands[1] = path;
-  size_t klen = strlen(key);
   for (int c = 0; c < 2; c++) {
-    FILE *f = fopen(cands[c], "r");
-    if (!f) continue;
-    char line[512];
-    long val = dflt;
-    while (fgets(line, sizeof line, f)) {
-      char *s = line;
-      while (*s == ' ' || *s == '\t') s++;
-      if (*s == '#' || *s == '!' || *s == '\n' || *s == '\r' || *s == 0) continue;
-      if (strncmp(s, key, klen) != 0 || (s[klen] != '=' && s[klen] != ':')) continue;
-      s += klen + 1;
-      char *e = s + strlen(s);
-      while (e > s && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
-      val = obParseSize(s);
-      break;
-    }
-    fclose(f);
-    return val;
+    int found = 0;
+    long val = obPropFileLong(cands[c], key, dflt, &found);
+    if (found) return val;
   }
   return dflt;
+}
+
+/* obPropLongApp(key, dflt, appPath): global oberon.prop (CWD, then $OBERON_HOME)
+ * gives the defaults, then the per-application file appPath (e.g. "OC.props" next to
+ * "OC.obc") overrides per key. appPath == NULL -> global only. */
+long obPropLongApp(const char *key, long dflt, const char *appPath) {
+  long v = obPropLong(key, dflt);
+  if (appPath && appPath[0]) {
+    int found = 0;
+    long a = obPropFileLong(appPath, key, dflt, &found);
+    if (found) v = a;
+  }
+  return v;
+}
+
+/* build the per-application properties path:
+ * obcPath != NULL -> "<dir>/<name>.props" next to the .obc (e.g. OC.obc -> OC.props)
+ * obcPath == NULL -> "<exedir>/<exebase>.props" next to the running exe (embedded mode) */
+void obAppPropsPath(char *buf, int cap, const char *obcPath) {
+  char src[600];
+  if (obcPath && obcPath[0]) snprintf(src, sizeof src, "%s", obcPath);
+  else if (!obExePath(src, sizeof src)) { buf[0] = 0; return; }
+  char *sep = strrchr(src, '/');
+  char *bs = strrchr(src, '\\');
+  if (bs && bs > sep) sep = bs;
+  const char *base = sep ? sep + 1 : src;
+  char dir[600], nm[300];
+  if (sep) {
+    size_t n = (size_t)(sep - src);
+    if (n >= sizeof dir) n = sizeof dir - 1;
+    memcpy(dir, src, n); dir[n] = 0;
+  } else snprintf(dir, sizeof dir, ".");
+  snprintf(nm, sizeof nm, "%s", base);
+  char *dot = strrchr(nm, '.');
+  if (dot) *dot = 0;
+  snprintf(buf, (size_t)cap, "%s/%s.props", dir, nm);
 }
 
 /* ---------- write ---------- */

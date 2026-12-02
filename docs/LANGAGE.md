@@ -256,6 +256,7 @@ PROCEDURE EXIT(code: INTEGER);                   (* termine avec ce code de reto
 PROCEDURE ADR(VAR x: ANY): LONGINT;              (* adresse de x (rapport §9.6) *)
 PROCEDURE GET(a: LONGINT; VAR x: ANY);           (* x := contenu mémoire à l'adresse a *)
 PROCEDURE PUT(a: LONGINT; x: LONGINT);           (* écrit x à l'adresse a *)
+PROCEDURE HEAPCAP(): LONGINT;                    (* capacité du tas de la VM, en cellules *)
 ```
 
 `SYSTEM.VAL(T, x)` (rapport §9.6) est un **cast au niveau cellule**, traité par le

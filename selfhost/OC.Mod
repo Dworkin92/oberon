@@ -56,6 +56,7 @@ CONST
   B_FFI_CSTR=84; B_FFI_STR=85; B_FFI_MALLOC=86; B_FFI_FREE=87; B_FFI_PEEK=88; B_FFI_POKE=89;
   B_FFI_GETENV=90; B_FFI_EXEPATH=91; B_BYTECHK=92; B_PACK=93; B_UNPK=94; B_FFI_CALLCA=95;
   B_SYS_ADR=96; B_SYS_GET=97; B_SYS_PUT=98; B_SYS_VAL=99;  (* ADR/GET/PUT/VAL, report §9.6 *)
+  B_SYS_HEAPCAP=100;  (* guest heap capacity in cells *)
 
   M_VAL=0; M_ADDR=1; M_VARARG=2;
 
@@ -907,6 +908,7 @@ BEGIN
   AppendMember(mh, mt, MkBuiltinProc("PUT", B_SYS_PUT, 2, t2, zv));
   t2[0] := typeAny; t2[1] := typeAny;
   o := MkBuiltinProc("VAL", B_SYS_VAL, 2, t2, zv); o.typ := typeAny; AppendMember(mh, mt, o);
+  o := MkBuiltinProc("HEAPCAP", B_SYS_HEAPCAP, 0, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
   system.members := mh; builtinSystem := system
 END MakeBuiltinModules;
 

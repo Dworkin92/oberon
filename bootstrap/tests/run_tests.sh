@@ -260,6 +260,24 @@ for m in examples/*.Mod; do
   if [ -f "examples/$n.obc" ]; then run_octest "$n"; run_obcctest "$n"; fi
 done
 
+# ---- per-application properties file: X.props next to X.obc overrides oberon.prop per key;
+#      OBERON_HEAP env var wins over everything ----
+$BIN/obc$EXE examples/HeapProp.Mod -o tests/out/HeapProp.obc > /dev/null 2>&1
+printf '# per-app heap floor\nheap=65536\n' > tests/out/HeapProp.props
+o=$($BIN/obvm$EXE tests/out/HeapProp.obc 2>/dev/null | tr -d '\r')
+[ "$o" = "65536" ] && { echo "PASS props-app-file (HeapProp.props heap=65536)"; pass=$((pass+1)); } || { echo "FAIL props-app-file: got '$o' want 65536"; fail=$((fail+1)); }
+o=$(OBERON_HEAP=131072 $BIN/obvm$EXE tests/out/HeapProp.obc 2>/dev/null | tr -d '\r')
+[ "$o" = "131072" ] && { echo "PASS props-env-wins (OBERON_HEAP=131072)"; pass=$((pass+1)); } || { echo "FAIL props-env-wins: got '$o' want 131072"; fail=$((fail+1)); }
+mv tests/out/HeapProp.props tests/out/HeapProp.props.bak
+o=$($BIN/obvm$EXE tests/out/HeapProp.obc 2>/dev/null | tr -d '\r')
+[ "$o" = "8192" ] && { echo "PASS props-default (no props file -> 8192)"; pass=$((pass+1)); } || { echo "FAIL props-default: got '$o' want 8192"; fail=$((fail+1)); }
+mv tests/out/HeapProp.props.bak tests/out/HeapProp.props
+# native (ob2c + gcc) also honors the per-app file via vmLoad(argv[1])
+$BIN/ob2c$EXE tests/out/HeapProp.obc -o tests/out/HeapProp.c > /dev/null 2>&1 && \
+  $CC -O2 -std=gnu11 -w $INC -o tests/out/hp tests/out/HeapProp.c $RTLIB -lm 2>/dev/null && \
+  o=$(tests/out/hp tests/out/HeapProp.obc 2>/dev/null | tr -d '\r') && \
+  { [ "$o" = "65536" ] && { echo "PASS props-app-file-native"; pass=$((pass+1)); } || { echo "FAIL props-app-file-native: got '$o'"; fail=$((fail+1)); }; }
+
 echo "-----------------------------------"
 echo "passed: $pass  failed: $fail"
 [ $fail -eq 0 ]
