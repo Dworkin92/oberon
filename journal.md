@@ -265,3 +265,8 @@
     (appels builtins génériques). Parité OC byte-identique + point fixe OK.
   - test `examples/ProcRun.Mod` : `rc=3` (exit 3), `cap=0 [hello]`, `err=[oops ]`,
     `pipe=0 [a b ]` (sort via stdin) — identique obvm / natif / VM.Mod. 8 phases → attendu 374/374.
+
+- **02/12 (soir, 4) — sous-processus livrés (voir commit 8e1d2b6)** ; plan 03/12 noté dans TODO.md :
+  validation sous WSL2 (gcc/make à vérifier, dépôt à copier dans ~/oberon, `make` + run_tests.sh,
+  adaptations connues : SqlDemo → libsqlite3.so.0, ProcRun → sh -c, branches POSIX de
+  ffi_glue.c et proc_glue.c à valider pour la première fois).
