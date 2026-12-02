@@ -234,12 +234,14 @@ gcc -O2 -std=gnu11 -w -I%OBERON_HOME%\include -o MonProg.exe MonProg.c -L%OBERON
 ## 5. Fichier de propriétés `oberon.props`
 
 Fichier texte `key=value` lu au démarrage dans le répertoire courant, puis dans
-`$OBERON_HOME/oberon.props` (`#` = commentaire) :
+`$OBERON_HOME/oberon.props` (`#` = commentaire, `=` ou `:` comme séparateur,
+**pas d'espace avant le séparateur**, première occurrence gagnante, lignes de
+512 caractères max) :
 
 ```properties
 # taille du tas de la VM, en cellules de 8 octets (défaut 8192 = 64 Ko, min 1024)
 # suffixes K / M / G acceptés ; la variable d'env OBERON_HEAP a priorité sur le fichier
-heap = 1M
+heap=1M
 ```
 
 ```bash
