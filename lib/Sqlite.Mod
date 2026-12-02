@@ -3,7 +3,8 @@ MODULE Sqlite;
      LOADLIB / SYMBOL / CALLC / CSTR / STR / MALLOC / FREE / PEEK.
    Aucune glue C : la DLL sqlite3.dll est chargee a l'execution.
    "sqlite3.dll" d'abord (repertoire de l'exe, PATH), puis le chemin absolu
-   C:\Local\Tools\sqlite3\sqlite3.dll en repli.
+   C:\Local\Tools\sqlite3\sqlite3.dll en repli (Windows), puis
+   "libsqlite3.so.0" / "libsqlite3.so" (Linux/macOS, via LD_LIBRARY_PATH).
    Les handles DB et Stmt sont de simples LONGINT (pointeurs sqlite3 et sqlite3_stmt).
    Limitation CALLC : args/retour entiers ou pointeurs (RAX) ; pour une fonction
    C a virgule flottante (ex. sqlite3_column_double -> XMM0), wrapper C mince. *)
@@ -88,8 +89,10 @@ END Errmsg;
 BEGIN
   lib := SYSTEM.LOADLIB("sqlite3.dll");
   IF lib = 0 THEN lib := SYSTEM.LOADLIB("C:\\Local\\Tools\\sqlite3\\sqlite3.dll") END;
+  IF lib = 0 THEN lib := SYSTEM.LOADLIB("libsqlite3.so.0") END;  (* Linux *)
+  IF lib = 0 THEN lib := SYSTEM.LOADLIB("libsqlite3.so") END;    (* dev symlink / macOS *)
   IF lib = 0 THEN
-    Out.String("Sqlite: sqlite3.dll introuvable (ni PATH ni C:\\Local\\Tools\\sqlite3)"); Out.Ln;
+    Out.String("Sqlite: sqlite3 introuvable (sqlite3.dll / libsqlite3.so.0)"); Out.Ln;
     HALT(2)
   END;
   pOpen := SYSTEM.SYMBOL(lib, "sqlite3_open");

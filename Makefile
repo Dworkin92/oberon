@@ -36,8 +36,9 @@ else
   # Linux/macOS: shared object + rpath so build/bin exes find ../lib without env vars
   EXE =
   SHARED = $(LIB)/liboberon.so
-  SHLINK = -shared
-  LIBLINK = -L$(LIB) -loberon -Wl,-rpath,$(CURDIR)/$(LIB)
+  SHLINK = -shared -ldl
+  LIBLINK = -L$(LIB) -loberon -Wl,-rpath,$(CURDIR)/$(LIB) -ldl
+  CFLAGS += -fPIC   # required to link a .so from these objects
   SQLITE_DLL =
 endif
 
@@ -73,7 +74,7 @@ $(BIN)/ob2c$(EXE): $(SRC)/ob2c.c $(SHARED) | $(BIN)
 # ---- obcc: the Oberon-written compiler (selfhost/OC.Mod) as a native embedded exe ----
 # chain: obc compiles OCS.Mod+OC.Mod -> obvm runs OC.obc to emit OC.Mod as C (--embed:
 # OC.obc is embedded in the C, OCS.obc stays a runtime import in build/lib) -> gcc
-$(BIN)/obcc$(EXE): $(BIN)/obvm$(EXE) selfhost/OCS.Mod selfhost/OC.Mod | $(GEN)
+$(BIN)/obcc$(EXE): $(BIN)/obvm$(EXE) selfhost/OCS.Mod selfhost/OC.Mod install-headers | $(GEN)
 	$(BIN)/obc$(EXE) selfhost/OCS.Mod
 	$(BIN)/obc$(EXE) selfhost/OC.Mod
 	$(BIN)/obvm$(EXE) selfhost/OC.obc selfhost/OC.Mod -c --embed -o $(GEN)/obcc.c
@@ -82,7 +83,7 @@ $(BIN)/obcc$(EXE): $(BIN)/obvm$(EXE) selfhost/OCS.Mod selfhost/OC.Mod | $(GEN)
 
 # ---- obcvm: the Oberon-written VM (selfhost/VM.Mod) as a native embedded exe ----
 # chain: obc compiles VM.Mod -> ob2c --embed emits VM.obc as C -> gcc
-$(BIN)/obcvm$(EXE): $(BIN)/ob2c$(EXE) selfhost/VM.Mod | $(GEN)
+$(BIN)/obcvm$(EXE): $(BIN)/ob2c$(EXE) selfhost/VM.Mod install-headers | $(GEN)
 	$(BIN)/obc$(EXE) selfhost/VM.Mod
 	$(BIN)/ob2c$(EXE) selfhost/VM.obc --embed -o $(GEN)/obcvm.c
 	$(CC) -O2 -std=gnu11 -w -I$(INC) -o $@ $(GEN)/obcvm.c $(LIBLINK) -lm

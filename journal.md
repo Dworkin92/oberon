@@ -270,3 +270,22 @@
   validation sous WSL2 (gcc/make à vérifier, dépôt à copier dans ~/oberon, `make` + run_tests.sh,
   adaptations connues : SqlDemo → libsqlite3.so.0, ProcRun → sh -c, branches POSIX de
   ffi_glue.c et proc_glue.c à valider pour la première fois).
+
+## 03/12/2026 — validation WSL2 (Linux natif) ✅
+
+- WSL2 (Ubuntu, gcc+make déjà installés) : dépôt copié dans `~/oberon` (éviter /mnt/c).
+- `make` à la racine → build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} en ELF + liboberon.so.
+  Fix Makefile : `-fPIC` + `-ldl` sur la branche non-Windows (SHLINK/LIBLINK/CFLAGS), et
+  `install-headers` ajouté comme prerequisite des règles obcc/obcvm.
+- `run_tests.sh` rendu portable : `LD_LIBRARY_PATH=build/lib` exporté (exés natifs hors
+  build/bin), séparateur OBERON_PATH `;`(Win)/`:`(POSIX) via `$SEP`/`$OPATH`, filtre
+  `TESTS="..."` optionnel. Bug trouvé : `run_occtest` exécutait `tests/out/$name.occ.obc`
+  (fichier jamais produit — passait sur Windows grâce aux résidus de tests/out) →
+  utilise maintenant `examples/$name.obc`.
+- Résultat WSL2 (tests/out nettoyé) : **376/376, rc=0**. Branches POSIX validées pour la
+  1ère fois : `ffi_glue.c` (dlopen/dlsym, SqlDemo via libsqlite3.so.0 — déjà installé) et
+  `proc_glue.c` (fork/dup2/execl sh -c).
+- Portabilité : `lib/Sqlite.Mod` essaie sqlite3.dll → C:\Local\Tools\... → libsqlite3.so.0 →
+  libsqlite3.so. `examples/ProcRun.Mod` portable : détecte l'OS via GETENV("OS")=Windows_NT
+  → `cmd /c …` vs `sh -c "…"` (guillemets via CHR(34), pas d'escape dans nos chaînes) ;
+  sortie identique des deux côtés.

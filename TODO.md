@@ -87,13 +87,13 @@
 3. OC.Mod → C (C), auto-compilation
 4. Polish
 
-## 📌 À faire — validation Linux/WSL2 (03/12)
+## 📌 ✅ Validation Linux/WSL2 faite le 03/12 — 376/376 sous WSL2 (tests/out nettoyé)
 
-- [ ] WSL2 présent, gcc+make à vérifier (`wsl gcc --version && wsl make --version`)
-- [ ] Copier le dépôt dans `~/oberon` dans WSL (éviter /mnt/c : lent + permissions), puis `make` à la racine
-- [ ] `cd bootstrap && ./tests/run_tests.sh` — surveiller les cas Windows-specific :
-  - `SqlDemo.Mod` : charger `libsqlite3.so.0` (apt `libsqlite3-0`) au lieu de `sqlite3.dll` — ajuster `lib/Sqlite.Mod`
-  - `ProcRun.Mod` : variante `sh -c "…"` au lieu de `cmd /c …` (détection OS ou 2 variantes)
-- [ ] Valider la branche POSIX de `ffi_glue.c` (dlopen/dlsym, `-ldl`) — jamais testée
-- [ ] Valider la branche POSIX de `proc_glue.c` (fork/dup2/execl sh -c) — jamais testée
+- [x] WSL2 présent, gcc+make OK (`/usr/bin/gcc`, `/usr/bin/make`)
+- [x] Dépôt copié dans `~/oberon` dans WSL, `make` OK → ELF + liboberon.so (fix Makefile : `-fPIC` + `-ldl`, `install-headers` prerequisite de obcc/obcvm)
+- [x] `run_tests.sh` : **376/376, rc=0** — rendu portable (LD_LIBRARY_PATH, séparateur OBERON_PATH `;`/`:`, filtre `TESTS=`, bug `occ.obc` → `examples/.obc`)
+  - [x] `SqlDemo.Mod` : `lib/Sqlite.Mod` essaie `libsqlite3.so.0`/`libsqlite3.so` (présent dans WSL2)
+  - [x] `ProcRun.Mod` : variante `sh -c` via GETENV("OS") — sortie identique Win/Linux
+- [x] ffi_glue.c POSIX validée (dlopen libsqlite3.so.0, SqlDemo OK)
+- [x] proc_glue.c POSIX validée (fork/dup2/sh -c, ProcRun OK)
 - [ ] Optionnel : WSL2 + `apt install libsdl2-dev` pour préparer le projet `oberon-gui`

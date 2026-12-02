@@ -9,9 +9,15 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=.exe;; *) EXE=;; esac
 # Windows-style root for env vars read by the NATIVE exes (MSYS does not translate
 # arbitrary env vars: "/c/..." in OBERON_PATH is not understood by fopen on Windows)
 WINROOT=$(echo "$PROOT" | sed 's|^/\([a-zA-Z]\)/|\U\1:/|')
+# OBERON_PATH separator: ";" on Windows, ":" on POSIX
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) SEP=";";; *) SEP=":";; esac
+OPATH="$WINROOT/examples${SEP}$WINROOT/../selfhost${SEP}$WINROOT/../lib"
 export OBERON_HOME="$WINROOT/build"   # exercise the OBERON_HOME/lib search path
 # liboberon.dll lives in build/lib: put it on PATH so every native exe finds it at runtime
 export PATH="$PROOT/build/lib:$PATH"
+# Linux: the .so is found via LD_LIBRARY_PATH for exes built outside build/bin (tests/out);
+# build/bin exes use rpath $ORIGIN/../lib. Ignored on Windows.
+export LD_LIBRARY_PATH="$PROOT/build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 mkdir -p tests/expected tests/out
 rm -f ../lib/*.obc   # force recompilation of library modules from lib/*.Mod
 # generated C is compiled against the shared runtime library:
@@ -71,9 +77,9 @@ run_occtest() {
     echo "FAIL-OCC $name (gcc)"; head -5 "tests/out/$name.occ.gcc.log"; fail=$((fail+1)); return
   fi
   if [ -n "$input" ]; then
-    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.occ$EXE" "tests/out/$name.occ.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
+    printf '%b' "$input" | OBERON_PATH="$OPATH" "tests/out/$name.occ$EXE" "examples/$name.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
   else
-    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.occ$EXE" "tests/out/$name.occ.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
+    OBERON_PATH="$OPATH" "tests/out/$name.occ$EXE" "examples/$name.obc" "$@" > "tests/out/$name.occ.txt" 2>&1
   fi
   sed -i 's/\r$//' "tests/out/$name.occ.txt"
   if diff -q "tests/expected/$name.txt" "tests/out/$name.occ.txt" > /dev/null; then
@@ -169,9 +175,9 @@ run_embedtest() {
   # the .obc is NOT passed: main module is embedded, imports resolve via OBERON_PATH + OBERON_HOME/lib
   # (Windows-style paths in OBERON_PATH: the native exe does not understand /c/...)
   if [ -n "$input" ]; then
-    printf '%b' "$input" | OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.emb$EXE" "$@" > "tests/out/$name.emb.txt" 2>&1
+    printf '%b' "$input" | OBERON_PATH="$OPATH" "tests/out/$name.emb$EXE" "$@" > "tests/out/$name.emb.txt" 2>&1
   else
-    OBERON_PATH="$WINROOT/examples;$WINROOT/../selfhost;$WINROOT/../lib" "tests/out/$name.emb$EXE" "$@" > "tests/out/$name.emb.txt" 2>&1
+    OBERON_PATH="$OPATH" "tests/out/$name.emb$EXE" "$@" > "tests/out/$name.emb.txt" 2>&1
   fi
   sed -i 's/\r$//' "tests/out/$name.emb.txt"
   if diff -q "tests/expected/$name.txt" "tests/out/$name.emb.txt" > /dev/null; then
@@ -236,7 +242,9 @@ run_obcvmtest() {
   fi
 }
 
-for m in Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN HeapGrow ProcRun; do
+# optional filter: TESTS="Hello Queens" ./tests/run_tests.sh  (main loop only)
+TESTS_LIST=${TESTS:-"Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN HeapGrow ProcRun"}
+for m in $TESTS_LIST; do
   run_test "$m" ""
   run_ctest "$m" ""
   run_embedtest "$m" ""
