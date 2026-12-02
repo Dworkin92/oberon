@@ -83,15 +83,15 @@ CONST
   SIGN32 = 2147483648;
 
   MAXMOD = 32; MAXPROC = 256; MAXTYPE = 256; MAXSTR = 1024; MAXDIM = 8; MAXGLOB = 256;  (* 01/12: limites montées pour pouvoir charger OC.obc (120 procs, 146 types, 558 strings) *)
-  HEAPSIZE = 1048576; STACKSIZE = 65536; CODESIZE = 2097152; BUFSIZE = 1048576; GLOBSIZE = 262144; FRAMES = 256;
-  (* 01/12: tas invité revenu à un tableau statique de HEAPSIZE cellules. À l'étude (02/12) :
-     le rendre extensible à la demande (argument ligne de commande / variable d'env /
-     clé oberon.prop, comme OBERON_HEAP pour la VM C) — nécessite NEW(p, n) à longueur
-     runtime ou équivalent, car un tableau statique ne peut pas grossir. *)
+  HEAPDEF = 8192; MAXHEAP = 67108864;  (* 02/12: tas invité extensible — floor HEAPDEF (8192, comme la VM C),
+     lu dans OBERON_HEAP / <invite>.props / oberon.props, puis croissance x2 jusqu'à MAXHEAP (64M cellules) *)
+  STACKSIZE = 65536; CODESIZE = 2097152; BUFSIZE = 1048576; GLOBSIZE = 262144; FRAMES = 256;
+
+TYPE HeapArr = POINTER TO ARRAY OF LONGINT;  (* 02/12: open array — NEW(heap, n) à longueur runtime *)
 
 VAR
   (* ---- guest memory ---- *)
-  heap: ARRAY HEAPSIZE OF LONGINT; heapUsed: INTEGER; freeHead: INTEGER;
+  heap: HeapArr; heapCap: LONGINT; heapUsed: INTEGER; freeHead: INTEGER;
   stack: ARRAY STACKSIZE OF LONGINT; sp: INTEGER;
   fmod, fproc, fpc, fbase, fslink: ARRAY FRAMES OF INTEGER;
   fextra, fcref: ARRAY FRAMES OF INTEGER;  (* closure support: extra frames to pop / closure object ref *)
@@ -121,6 +121,7 @@ VAR
   path, dir, name, msgbuf, dir2: ARRAY 256 OF CHAR; tname: ARRAY 256 OF CHAR;
   (* OBERON_PATH search dirs, flat: 80 entries x 256 chars *)
   dirs: ARRAY 20480 OF CHAR; pth, tok, libd, home, ex: ARRAY 256 OF CHAR;
+  pp: ARRAY 700 OF CHAR; envb: ARRAY 1024 OF CHAR;  (* 02/12: buffers props/env *)
   gOff, gTidx, gExp: ARRAY MAXGLOB OF INTEGER; gNg: INTEGER;
   impNames: ARRAY MAXMOD, 256 OF CHAR; impCount: INTEGER;  (* deferred imports (fbuf is shared) *)
 
@@ -168,6 +169,105 @@ VAR r: LONGINT;
 BEGIN r := SYSTEM.BAND(x, MASK32); IF r >= SIGN32 THEN r := r - MASK32 - 1 END; RETURN r
 END;
 
+(* ---------- properties (same files & precedence as the C VM) ---------- *)
+(* append literal lit at dst[i..] and NUL-terminate *)
+PROCEDURE CopyStr255(lit: ARRAY OF CHAR; VAR dst: ARRAY OF CHAR; VAR i: INTEGER);
+VAR k: INTEGER;
+BEGIN
+  k := 0; WHILE lit[k] # 0X DO dst[i] := lit[k]; INC(i); INC(k) END;
+  dst[i] := 0X
+END CopyStr255;
+
+(* ParseSize(s, i): number at s[i] with optional K/M/G suffix; advances i *)
+PROCEDURE ParseSize(VAR s: ARRAY OF CHAR; VAR i: INTEGER): LONGINT;
+VAR v: LONGINT;
+BEGIN
+  v := 0;
+  WHILE (s[i] = CHR(32)) OR (s[i] = CHR(9)) DO INC(i) END;
+  WHILE (s[i] >= CHR(48)) & (s[i] <= CHR(57)) DO v := v * 10 + ORD(s[i]) - 48; INC(i) END;
+  IF (s[i] = CHR(75)) OR (s[i] = CHR(107)) THEN v := v * 1024
+  ELSIF (s[i] = CHR(77)) OR (s[i] = CHR(109)) THEN v := v * 1048576
+  ELSIF (s[i] = CHR(71)) OR (s[i] = CHR(103)) THEN v := v * 1073741824
+  END;
+  RETURN v
+END ParseSize;
+
+(* PropLong(path, key): value of key=value in one props file, -1 if file/key absent *)
+PROCEDURE PropLong(path, key: ARRAY OF CHAR): LONGINT;
+VAR f: Files.File; c, i, k, j, klen: INTEGER; line: ARRAY 512 OF CHAR; v: LONGINT; done, ok: BOOLEAN;
+BEGIN
+  f := Files.Open(path);
+  IF f = NIL THEN RETURN -1 END;
+  klen := 0; WHILE key[klen] # 0X DO INC(klen) END;
+  v := -1; done := FALSE;
+  WHILE ~done DO
+    i := 0;
+    c := Files.ReadByte(f);
+    WHILE (c >= 0) & (c # 10) & (c # 13) DO
+      IF i < 511 THEN line[i] := CHR(c); INC(i) END;
+      c := Files.ReadByte(f)
+    END;
+    line[i] := 0X;
+    k := 0;
+    WHILE (line[k] = CHR(32)) OR (line[k] = CHR(9)) DO INC(k) END;
+    IF (line[k] # CHR(35)) & (line[k] # CHR(33)) & (line[k] # 0X) & (k + klen < 511) THEN
+      j := 0; ok := TRUE;
+      WHILE (j < klen) & ok DO IF line[k+j] # key[j] THEN ok := FALSE END; INC(j) END;
+      IF ok & ((line[k+klen] = CHR(61)) OR (line[k+klen] = CHR(58))) THEN
+        k := k + klen + 1;
+        v := ParseSize(line, k);
+        done := TRUE
+      END
+    END;
+    IF c < 0 THEN done := TRUE END
+  END;
+  Files.Close(f);
+  RETURN v
+END PropLong;
+
+(* heap floor, same precedence as the C VM (rt.c):
+   OBERON_HEAP env > <guest>.props next to the guest .obc > oberon.props (CWD, then
+   $OBERON_HOME) > HEAPDEF; clamped to [1024, MAXHEAP] *)
+PROCEDURE HeapFloor(): LONGINT;
+VAR v, a: LONGINT; i, k: INTEGER;
+BEGIN
+  v := PropLong("oberon.props", "heap");
+  IF v < 0 THEN
+    IF SYSTEM.GETENV("OBERON_HOME", envb) THEN
+      i := 0; WHILE envb[i] # 0X DO pp[i] := envb[i]; INC(i) END;
+      pp[i] := CHR(47); INC(i);
+      CopyStr255("oberon.props", pp, i);
+      v := PropLong(pp, "heap")
+    END
+  END;
+  IF v < 0 THEN v := HEAPDEF END;
+  (* per-application file next to the guest: dir + "/" + name + ".props" *)
+  i := 0; WHILE dir[i] # 0X DO pp[i] := dir[i]; INC(i) END;
+  pp[i] := CHR(47); INC(i);
+  k := 0; WHILE name[k] # 0X DO pp[i] := name[k]; INC(i); INC(k) END;
+  CopyStr255(".props", pp, i);
+  a := PropLong(pp, "heap");
+  IF a >= 0 THEN v := a END;
+  (* env wins over everything *)
+  IF SYSTEM.GETENV("OBERON_HEAP", envb) THEN k := 0; v := ParseSize(envb, k) END;
+  IF v < 1024 THEN v := 1024 END;
+  IF v > MAXHEAP THEN v := MAXHEAP END;
+  RETURN v
+END HeapFloor;
+
+(* grow the guest heap (same x2 growth as the C VM), up to MAXHEAP cells *)
+PROCEDURE GrowHeap(need: LONGINT);
+VAR nh: HeapArr; i: INTEGER; ncap: LONGINT;
+BEGIN
+  ncap := need * 2 + 1024;
+  IF ncap > MAXHEAP THEN ncap := MAXHEAP END;
+  IF need > ncap THEN msgbuf := "heap overflow (MAXHEAP)"; Fatal END;
+  NEW(nh, ncap);
+  i := 0; WHILE i < heapUsed DO nh[i] := heap[i]; INC(i) END;
+  IF heap # NIL THEN DISPOSE(heap) END;
+  heap := nh; heapCap := ncap
+END GrowHeap;
+
 (* ---------- guest heap ---------- *)
 (* first-fit on the free list, else bump. Free block: heap[h]=0, heap[h+1]=size, heap[h+2]=next *)
 PROCEDURE HeapAlloc(n: INTEGER): INTEGER;
@@ -191,7 +291,7 @@ BEGIN
     END;
     prev := cur; cur := SYSTEM.L2I(heap[cur+2])
   END;
-  IF heapUsed + n > HEAPSIZE THEN msgbuf := "heap overflow"; Fatal END;
+  IF heapUsed + n > heapCap THEN GrowHeap(heapUsed + n) END;
   h := heapUsed; heapUsed := heapUsed + n;
   FOR i := 0 TO n-1 DO heap[h+i] := 0 END;
   RETURN h
@@ -889,7 +989,7 @@ BEGIN
   | 96: (* SYSTEM.ADR: identity — the tagged address is already the argument *)
   | 97: MemWrite(stack[base+1], MemRead(stack[base]))                         (* SYSTEM.GET *)
   | 98: MemWrite(stack[base], stack[base+1])                                  (* SYSTEM.PUT *)
-  | 100: stack[base] := HEAPSIZE                                              (* SYSTEM.HEAPCAP: guest heap capacity *)
+  | 100: stack[base] := heapCap                                              (* SYSTEM.HEAPCAP: guest heap capacity (grows x2) *)
   | 95: stack[base] := SYSTEM.CALLCA(stack[base], SYSTEM.L2I(stack[base+1]), stack[base+2])  (* FFI CALLCA *)
   | 92: (* BYTECHK(v): range 0..255, value passes through *)
       v := stack[base];
@@ -1923,9 +2023,12 @@ BEGIN
   i := lastSep + 1; j := 0;
   WHILE (path[i] # 0X) & (path[i] # CHR(46)) DO name[j] := path[i]; INC(i); INC(j) END;
   name[j] := 0X;
-  nmods := 0; heapUsed := 1; freeHead := 0; codeUsed := 0; globalsUsed := 0; tagCounter := 0;
+  nmods := 0; heapUsed := 0; freeHead := 0; codeUsed := 0; globalsUsed := 0; tagCounter := 0;
   fp := 0; sp := 0; running := FALSE; haltCode := 0;
   InitHandlers();
+  heap := NIL; heapCap := HeapFloor();   (* 02/12: tas extensible, floor from props/env *)
+  NEW(heap, heapCap);
+  heapUsed := 1; heap[0] := 0;           (* cell 0 reserved: ref 0 = NIL *)
   LoadMod(name, dir);
 
   Run();

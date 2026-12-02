@@ -236,7 +236,7 @@ run_obcvmtest() {
   fi
 }
 
-for m in Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN; do
+for m in Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN HeapGrow; do
   run_test "$m" ""
   run_ctest "$m" ""
   run_embedtest "$m" ""

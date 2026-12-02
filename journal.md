@@ -239,3 +239,16 @@
   - rt.c `rtNewDyn` (header `[-1, n, n*elemCells]`), rtDispose lit la taille dans l'en-tête objet pour les open arrays ; vm.c dispatch + case ; obdis (nom NEW_DYN, A_TYPEOP) ; ob2c (classe + émission C `rtNewDyn`) ; parser.c PD_NEW accepte `, expr` si pointee open array (sinon NEW(p) inchangé, message d'erreur clair).
   - VM.Mod : const, OpLen, `H_OP_NEW_DYN`, `handlers[OP_NEW_DYN]`, H_OP_DISPOSE lit l'en-tête pour open array. OC.Mod : const, OpLen, PD_NEW, émetteur C backend.
   - Test `examples/NewN.Mod` (NEW(p,10), LEN, index, NEW(p,4), DISPOSE) → `LEN=10 / 9 81 / LEN2=4 / NIL ok` identique sur obvm, natif ob2c+gcc, VM.Mod sur obvm ; OC.Mod parité byte-identique + point fixe OK. Ajouté à run_tests.sh → attendu 354/354.
+
+- **02/12 (soir, 2) — tas invité de VM.Mod extensible (étapes 3+4 de l'étude)** : `heap` devient
+  `HeapArr = POINTER TO ARRAY OF LONGINT` alloué par **`NEW(heap, floor)`** au démarrage, avec
+  croissance **×2+1024** (`GrowHeap`, copie + DISPOSE) jusqu'à `MAXHEAP`=64M cellules — exactement
+  la même formule que la VM C. Le floor est lu **en Oberon pur dans VM.Mod** (`PropLong`/`ParseSize`/
+  `HeapFloor` via Files+GETENV) avec la **même précédence que la C** : `OBERON_HEAP` >
+  `<invité>.props` (à côté du .obc invité) > `oberon.props` (CWD puis `$OBERON_HOME`) > 8192,
+  clamp [1024, MAXHEAP], suffixes K/M/G. `SYSTEM.HEAPCAP` (VM.Mod) retourne `heapCap`.
+  Vérifié identique à la C : props 65536 / env 131072 / global 262144 / défaut 8192 /
+  croissance 8192→401068 (HeapGrow, NEW(p,200000)) — sur obvm **et** obcvm natif.
+  **Cas final débloqué** : `obcvm tests/out/OC.obc Bench2.Mod` avec `OC.props` (`heap=64M`) à côté
+  de OC.obc → compile en 14,3 s, .obc octet-identique au stage-0. Tests : HeapGrow ajouté
+  (8 phases) → attendu 364/364.

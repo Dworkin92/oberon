@@ -37,11 +37,15 @@ configurable : `OBERON_HEAP` (env, cellules, suffixes K/M/G) > **fichier par app
 `oberon.props` global (clé `heap=`, CWD puis `$OBERON_HOME`) — puis **croissance
 dynamique ×2** au-delà (illimité en pratique). Helpers : `obPropFileLong`/`obPropLongApp`/
 `obAppPropsPath` (module.c), `gAppProps` dans rt.c ; observable via builtin
-**`SYSTEM.HEAPCAP()` = id 100** (append-only ; VM.Mod retourne son `HEAPSIZE`).
-VM.Mod = `HEAPSIZE` fixe 1M cellules (8 Mo, compile-time — extensible à la demande :
-voir TODO.md, étude 02/12). Chaque NEW remet le bloc à
+**`SYSTEM.HEAPCAP()` = id 100** (append-only ; VM.Mod retourne son `heapCap` courant).
+**VM.Mod = tas extensible (02/12)** : `heap: POINTER TO ARRAY OF LONGINT`, `NEW(heap, floor)`
+au démarrage, croissance ×2+1024 (`GrowHeap`) jusqu'à `MAXHEAP`=64M cellules. Floor lu dans
+VM.Mod lui-même (Oberon pur, `PropLong`/`HeapFloor`) avec la même précédence que la C :
+`OBERON_HEAP` > `<invité>.props` > `oberon.props` (CWD, `$OBERON_HOME`) > 8192, clamp
+[1024, MAXHEAP]. Conséquence : `obcvm OC.obc` marche avec `OC.props` (`heap=64M`) à côté
+de OC.obc. Chaque NEW remet le bloc à
 zéro (coût en écritures sur les très gros blocs réutilisés). Test props dans
-run_tests.sh (4 cas : app file / env / défaut / natif).
+run_tests.sh (4 cas : app file / env / défaut / natif) + `HeapGrow.Mod` (croissance).
 
 ```
 oberon/

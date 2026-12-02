@@ -105,7 +105,7 @@ Oui : mais pourquoi donc s'évertuer à rescuciter ce langage vieux de 30a ? Plu
    - un typage fort empêchant de nombreuses erreurs,
    - un mécanisme d'héritage simple des enregistrements
    - une surcharge des modules
-   - il permet de créer des programmes complexes et sophistiqué tout en conservant des structures claires et simples à comprendre
+   - il permet de créer des programmes complexes et sophistiqués tout en conservant des structures claires et simples à comprendre
 
 ## Description
 
@@ -256,8 +256,11 @@ Y copier également
   (clé `heap=...`, répertoire courant puis `$OBERON_HOME`) > défaut 8192.
   Ex. `oberon.props` : `# config\nheap=64M` ; ex. `OC.props` à côté de `OC.obc` :
   `heap=256M` (ne s'applique qu'à OC). Test : `examples/HeapProp.Mod` affiche
-  `SYSTEM.HEAPCAP()`. Le tas de VM.Mod (VM écrite en Oberon)
-  est un tableau fixe compilé dans VM.Mod : `HEAPSIZE` = 1 048 576 cellules (8 Mo).
+  `SYSTEM.HEAPCAP()`. Le tas de **VM.Mod** (VM écrite en Oberon) est lui aussi extensible
+  (02/12) : alloué par `NEW(heap, floor)` avec le même floor lu dans les mêmes fichiers
+  (`OBERON_HEAP` / `<invité>.props` / `oberon.props`), puis croissance ×2 jusqu'à
+  `MAXHEAP` = 64M cellules — ex. `OC.props` (`heap=64M`) à côté de `OC.obc` permet à
+  `obcvm OC.obc …` de compiler de gros modules.
 
 FFI : les DLL externes (ex. `sqlite3.dll`) sont chargées **à l'exécution** via
 `SYSTEM.LOADLIB` — aucun link statique. Côté natif, ajouter simplement
