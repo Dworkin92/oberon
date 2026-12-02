@@ -1,131 +1,158 @@
 # Feuille de route — auto-hébergement (VM et compilateur écrits en Oberon)
 
 Ce document consigne les décisions de conception pour passer de la chaîne
-d'outils C actuelle (**stage-0**) à une VM puis un compilateur écrits en
-Oberon eux-mêmes. Pour le dialecte lui-même, voir [`LANGAGE.md`](LANGAGE.md) ;
-pour l'architecture du stage-0, voir le `README.md`.
+d'outils C (**stage-0**) à une VM puis un compilateur écrits en Oberon eux-mêmes.
+**État au 02/12/2026 : l'auto-hébergement est atteint** — voir §6. Pour le dialecte,
+voir [`LANGAGE.md`](LANGAGE.md) ; pour l'architecture du stage-0 et les commandes,
+voir le `README.md` ; point d'entrée après compactage : [`REPRISE.md`](REPRISE.md).
 
 ## Vue d'ensemble
 
 ```
-stage-0 (actuel, C)   obc / obvm / obdis en C — 15 tests au vert
-   │
-   ├─► étape 1 : module SYSTEM + opérateurs bitwise dans le stage-0
-   ├─► étape 2 : computed goto dans la VM C (dispatch rapide)
-   ├─► étape 3 : backend C minimal (`ob2c` : .obc → C déroulé, gcc) ✅
-   ├─► étape 4 : VM.Mod écrit en Oberon, exécuté par obvm (C) ✅
-   ├─► étape 5 : VM.Mod transpilé en C par `ob2c` + gcc ✅
-   └─► étape 6 : compilateur écrit en Oberon, émettant directement du C
-                 (s'auto-compile : oc.Mod → oc.obc → oc.c → gcc → oc2)
+stage-0 (C)          obc / obvm / obdis / ob2c en C — build racine (make / build.cmd)
+   │                 → build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} + build/lib + build/include
+   ├─► étape 1 ✅ : module SYSTEM + opérateurs bitwise + casts (builtins 40–54)
+   ├─► étape 2 ✅ : computed goto dans la VM C (dispatch rapide)
+   ├─► étape 3 ✅ : backend C (`ob2c` : .obc → C déroulé, gcc ; option --embed autonome)
+   ├─► étape 4 ✅ : VM.Mod écrit en Oberon (~2040 lignes, 163 procs), exécuté par obvm
+   ├─► étape 5 ✅ : VM.Mod transpilé en C par ob2c + gcc → obcvm.exe (natif embarqué)
+   └─► étape 6 ✅ : compilateur en Oberon (OCS.Mod lexer + OC.Mod ~3980 lignes) émettant
+                   du .obc octet-identique au stage-0 ET du C (backend -c), avec
+                   auto-compilation au point fixe ; oc.obc → oc2.c → gcc → oc2 identique
 ```
 
-L'étape 6 rend le transpiler séparé de l'étape 3 obsolète : un compilateur
-qui émet du C directement n'a pas besoin d'un transpiler à côté.
-`gcc` reste le substrat final, en bas de la pile.
+`gcc` reste le substrat final, en bas de la pile. `ob2c` reste utile pour produire des
+exécutables natifs **autonomes** (--embed) à partir de n'importe quel .obc ; le backend
+C d'OC.Mod (`-c`) sert surtout à l'auto-hébergement du compilateur lui-même.
+
+Tests : **366/366** (`bootstrap/tests/run_tests.sh`) = 33 exemples × 8 phases
+(obvm C, natif ob2c, natif --embed, natif OC -c, VM.Mod sur obvm, VM.Mod natif,
+obcc, obcvm) + `PASS-OC` (cmp octet du .obc émis par OC.Mod vs stage-0) + 4 cas props.
 
 ## 1. Interface avec l'OS : le module `SYSTEM`
 
-> ✅ **Implémenté dans le stage-0** : builtins 40–50 dans `bootstrap/src/vm.c`, module
-> `SYSTEM` dans `bootstrap/src/parser.c`, arguments programme via `vmSetArgs`
-> (`bootstrap/src/obvm.c` : tout ce qui suit le `.obc` sur la ligne de commande),
-> test `bootstrap/examples/SysDemo.Mod` (16 tests au vert).
+> ✅ **Implémenté dans le stage-0** : builtins 40–54 (bitwise 64 bits, ARGC/ARGV, TICKS,
+> EXIT, casts L2I/REALBITS/BITSREAL/I2REAL), 80–95 (FFI : CALLC/CALLCA/LOADLIB/SYMBOL/
+> MALLOC/PEEK/POKE/…), 92–94 (BYTECHK/PACK/UNPK), **96–98 ADR/GET/PUT + 99 VAL** (01/12,
+> rapport §9.6), **100 HEAPCAP** (01–02/12). Tests : `SysDemo.Mod`, `SysAdr.Mod`,
+> `HeapProp.Mod`.
 
-`VM.Mod` (la VM écrite en Oberon) a besoin de lire des fichiers binaires
-(déjà couvert par `Files`), d'écrire sur stdout (`Out`), de lire ses
-arguments de ligne de commande, de mesurer le temps, et de manipuler des
-bits (décoder les opcodes et les adresses taggées). D'où un petit module
-builtin `SYSTEM` :
+| Fonction | Sert à |
+|---|---|
+| `BAND/BOR/BXOR/BNOT/LSH/ROT/BIT` (`LONGINT`) | décoder opcodes et adresses taguées, manipuler les en-têtes du tas |
+| `ARGC`, `ARGV(i, VAR s)` | récupérer le `.obc` à exécuter, les arguments du compilateur |
+| `TICKS: LONGINT` | benchmarks (dispatch, VM Oberon vs VM C) |
+| `EXIT(code)` | code de retour propre |
+| `ADR(VAR x: ANY): LONGINT`, `GET(a, VAR x: ANY)`, `PUT(a, x)` | accès mémoire brut sur adresses taguées — out-params FFI (docs/FFI.md §3.6) |
+| `VAL(T, x)` | cast au niveau cellule, traité par le compilateur (aucun code émis) |
+| `HEAPCAP(): LONGINT` | capacité courante du tas (lisible dans les programmes, ex. HeapProp) |
+| FFI 80–95 (`CALLC`, `LOADLIB`, `SYMBOL`, `MALLOC`, `PEEK/POKE`, …) | accès aux librairies C (SQLite via `lib/Sqlite.Mod`, test `SqlDemo.Mod`) |
 
-| Fonction | Sert à | En stage-0 (C) | Après transpilation en C |
-|---|---|---|---|
-| `SYSTEM.BAND(a, b)`, `SYSTEM.BOR`, `SYSTEM.BXOR`, `SYSTEM.BNOT` (`LONGINT`) | décoder opcode + tag d'adresse, manipuler les en-têtes du tas | builtin C (nouveaux ids) | fonction C / builtin gcc |
-| `SYSTEM.LSH(x, n)`, `SYSTEM.ROT(x, n)` (`LONGINT`) | composer/décomposer les adresses taggées (octet de poids fort), parcourir le bytecode | builtin C | fonction C |
-| `SYSTEM.BIT(x, n): BOOLEAN` | tester un bit (flags, type d'opcode) | builtin C | fonction C |
-| `SYSTEM.ARGC: INTEGER`, `SYSTEM.ARGV(i, VAR s)` | récupérer le `.obc` à exécuter, les arguments du compilateur | builtin C sur `main(argc, argv)` | `main(argc, argv)` |
-| `SYSTEM.TICKS: LONGINT` | benchmarks : coût du dispatch, VM Oberon vs VM C | `clock()` | `clock()` |
-| `SYSTEM.EXIT(code)` | code de retour propre | `exit(code)` | `exit(code)` |
+**ADR/GET/PUT/VAL sont finalement implémentés (01/12)** — le « choix délibéré » initial
+de s'en passer a été levé : ils ouvrent le FFI aux paramètres de sortie C. La mémoire de
+VM.Mod reste un `ARRAY OF LONGINT` ; les adresses taguées restent un détail interne.
 
-**Choix délibéré : pas de `GET`/`PUT`/`ADR`/`VAL`.** La mémoire de `VM.Mod`
-est un simple `ARRAY OF LONGINT` ; les pointeurs taggés (octet de poids fort)
-restent un détail interne du stage-0 C. Surface minimale = moins de risques.
-Si un besoin apparaît plus tard, on pourra les rajouter.
-
-**Signaux : gérés par l'hôte, pas par le langage.** `obvm` (C) installera un
-handler `SIGINT`/`SIGTERM` → message « interrompu » + `exit(130)`. Aucune
-surface dans le dialecte pour l'instant (on verra si `SYSTEM.ONINT` se
-justifie à l'usage).
+**Signaux : gérés par l'hôte, pas par le langage.** Aucune surface dialecte pour
+l'instant.
 
 ## 2. Dispatch rapide — trois niveaux
 
-1. **VM C (stage-0)** ✅ : *computed goto* de GCC — chaque `case OP_X` est
-   doublé d'une étiquette (`OPLABEL(OP_X)` → `L_OP_X`), la table
-   `dispatchTab[OP_COUNT]` vit dans `vmRun` (`&&label` n'est autorisé que
-   dans la fonction qui définit le label), et la boucle fait
-   `goto *dispatchTab[op]` sous `#if defined(__GNUC__) && !defined(OB_NO_COMPUTED_GOTO)`.
-   **Mesuré** (`bootstrap/examples/Bench.Mod`, boucle arithmétique 20M itérations,
-   `SYSTEM.TICKS`) : **2133 ms en computed goto vs 3067 ms en switch pur**
-   (`-DOB_NO_COMPUTED_GOTO`), soit **×1,44 (−31 %)** ; `acc` identique des deux
-   côtés, 16 tests au vert. Le `switch` reste le fallback portable.
-2. **`VM.Mod` en Oberon** : au chargement, pré-décoder le bytecode en
-   `POINTER TO ARRAY OF OpRec`, avec
-   `TYPE OpHandler = PROCEDURE (VAR st: State);`
-   `OpRec = RECORD h: OpHandler; arg, arg2: LONGINT END`.
-   Le dispatch devient `code[pc].h(st)` : un **appel indirect via une
-   variable procédurale** — Oberon-07 a les variables procédurales nativement,
-   c'est notre *computed goto* à nous ( « threaded code » ). Plus de `CASE`
-   géant dans la boucle chaude.
-3. **Superinstructions** : le format `.obc` a un champ `version` et les
-   opcodes sont **ajoutés en fin d'enum** (comme `OP_AADD` déjà fait) pour
-   ne jamais renumber ni réutiliser. Les superinstructions reçoivent donc de
-   nouveaux opcodes en fin de liste, et les anciens `.obc` continuent de
-   charger.
-   - ✅ **`OP_JUMPTABLE` (86)** — première superinstruction, pour le dispatch :
-     un `CASE` dense (≥ 8 labels, plage ≤ 1024) compile en `JUMPTABLE n base
-     default targets[]` au lieu d'une chaîne de comparaisons. `obvm` saute en
-     O(1), `ob2c` émet un vrai `switch` C (jump table gcc). Mesuré sur Queens
-     via `VM.Mod` : natif 805 → **523 ms**, sur obvm 1986 → **1183 ms**.
-   - ✅ **Fusion de peephole au chargement dans `VM.Mod` (29/11)** — variante
-     *locale au threaded code*, sans toucher au format `.obc` : 12 handlers
-     fusionnés (ids internes 100–111 : `F_LL_BIN`, `F_LC_BIN`, `F_STK_L_BIN`,
-     `F_LL_BIN_ST`, `F_INC_L`, `F_MOV_LL`, `F_GG_BIN`, `F_GC_BIN`,
-     `F_STK_G_BIN`, `F_GG_BIN_GST`, `F_INC_G`, `F_MOV_GG`). Une séquence reconnue
-     est remplacée par un seul slot handler suivi des octets originaux —
-     **longueur identique**, donc cibles de saut valides sans remap (pre-pass
-     `ScanTargets` + garde `NoTgt`). Boucle `Run` allégée : resynchronisation
-     de `pc` depuis la frame seulement quand celle-ci change (call/ret).
-     Mesuré (`Bench` 20M, VM.Mod natif) : 141124 → **93078 ms (×1,52)** ;
-     obvm C = 2642 ms. Tests 225/225.
-   - Candidats restants (à affiner avec un profiler) :
+1. **VM C (stage-0)** ✅ : *computed goto* GCC (`OPLABEL` + `dispatchTab` dans `vmRun`,
+   fallback switch portable). Mesuré à l'époque (`Bench` 20M itérations) : 2133 ms
+   computed goto vs 3067 ms switch (×1,44).
+2. **`VM.Mod` en Oberon** ✅ : threaded code — au chargement, chaque slot d'instruction
+   reçoit la valeur procédurale de son handler (`handlers[op]`, cast `PROCV`), la boucle
+   fait `h := PROCV(code[cofs+pc]); INC(pc); h()`. C'est notre *computed goto* à nous.
+   Resynchronisation de `pc` depuis la frame seulement quand celle-ci change (call/ret).
+3. **Superinstructions / fusion** ✅ partielle :
+   - `OP_JUMPTABLE` (86) : `CASE` dense → saut O(1) (obvm) / vrai `switch` C (ob2c).
+   - Fusion de peephole au chargement dans VM.Mod (29/11) : 12 handlers fusionnés
+     (ids internes 100–111 : `F_LL_BIN`, `F_LC_BIN`, `F_STK_L_BIN`, `F_LL_BIN_ST`,
+     `F_INC_L`, `F_MOV_LL`, `F_GG_BIN`, `F_GC_BIN`, `F_STK_G_BIN`, `F_GG_BIN_GST`,
+     `F_INC_G`, `F_MOV_GG`), longueur identique (cibles de saut valides sans remap).
+     Mesuré : Bench 20M, VM.Mod natif 141124 → 93078 ms (×1,52).
+   - Reste : affiner avec un **profiler par handler** (compteurs dans un build debug),
+     puis éventuellement `GLOAD_ADD`/`LLOAD_ADD`/`CALL_STMT`/`DJNZ`.
 
-   | Superinstruction | Sémantique | Gain |
-   |---|---|---|
-   | `GLOAD_ADD (mod, off)` | `TOS += global[mod, off]` | `x := g + y` en 2 dispatches au lieu de 3 |
-   | `LLOAD_ADD off` | `TOS += local[off]` | idem pour les locales |
-   | `INC_G (mod, off)` / `INC_L off` | variable `+= 1` en un opcode | `INC(x)` très fréquent |
-   | `CALL_STMT (mod, proc, steps)` | appel sans résultat | évite le slot de résultat |
-   | `DJNZ off, target` | `local[off] -= 1 ; if ≠ 0 then jump` | spécialise `FOR ... BY -1` et les `WHILE` à compteur |
-
-   Le même jeu d'opcodes devra être émis par le compilateur Oberon de
-   l'étape 6 et compris par `obdis` : la source de vérité reste `bootstrap/src/ob.h`
-   aujourd'hui, plus tard un module `OP` partagé en Oberon.
+   Le format `.obc` reste **append-only** (magic `OBC7` + version) : les nouveaux
+   opcodes vont en fin d'enum (`OP_NEW_DYN` = 96 le 02/12, `OP_COUNT` = 97), les
+   anciens .obc continuent de charger. Source de vérité : `bootstrap/src/ob.h`
+   (constantes recopiées à la main dans VM.Mod et OC.Mod — générées par script).
 
 ## 3. Contrat de stabilité du format `.obc`
 
-- Magic `"OBC7"` + `u32 version` : on bump la version si le format change de
-  façon incompatible.
-- Opcodes **append-only** : jamais de renumérotation.
-- Le loader est partagé compilateur/VM (`bootstrap/src/module.c`) ; le futur compilateur
-  Oberon devra lire/écrire ce format depuis Oberon, via `Files` — d'où le
-  format documenté en détail dans le `README.md`.
+- Magic `"OBC7"` + `u32 version` ; opcodes **append-only** ; kinds de types append-only
+  (`TK_BYTE` = 12, `TK_PROC` = 11).
+- Loader partagé compilateur/VM (`bootstrap/src/module.c`, lecture depuis mémoire ou
+  fichier) ; OC.Mod lit/écrit ce format depuis Oberon via `Files` — d'où le format
+  documenté dans le `README.md`.
 
-## 4. Plan d'exécution
+## 4. Extensions du dialecte motivées par l'auto-hébergement
+
+| Extension (ext) | Pourquoi | Quand |
+|---|---|---|
+| `LONGINT` 64 bits, `Out.Long` | cellules = adresses taguées 64 bits | 24/11 |
+| `Files` (I/O binaire), `Out.Byte`/`In.Byte` | loader .obc, strings | 24/11 |
+| open arrays `VAR a: ARRAY OF T` + `LEN` | passage de buffers | 25/11 |
+| `NEW`/`DISPOSE` sur `POINTER TO ARRAY OF T` | tas dynamique | 25/11 |
+| types procéduraux + closures | threaded code (handlers) | 26/11 |
+| records en ligne / VAR record / ARRAY OF RECORD | tables de symboles d'OC.Mod | 27/11 |
+| BYTE + PACK/UNPK + BYTECHK | rapport §6.1/§10.2 | 29/11 |
+| `SYSTEM.ADR/GET/PUT/VAL` | FFI out-params, accès brut | 01/12 |
+| props `oberon.props` / `<app>.props` / `OBERON_HEAP` + `HEAPCAP()` | réglage du tas, lisible des programmes | 01/12 |
+| **`ARRAY OF T` en déclaration de type + `NEW(p, n)`** (`OP_NEW_DYN`=96) | **tas extensible de VM.Mod** | 02/12 |
+
+## 5. Tas extensible (01–02/12)
+
+- **VM C** : tas `malloc`/`realloc`, croissance ×2 (`heapAlloc`), floor lu dans
+  `OBERON_HEAP` > `<app>.props` > `oberon.props` (CWD, `$OBERON_HOME`) > 8192 cellules,
+  min 1024, suffixes K/M/G (`obPropLongApp`/`obAppPropsPath` dans module.c).
+- **VM.Mod** : idem, en Oberon pur — `heap: POINTER TO ARRAY OF LONGINT` alloué par
+  `NEW(heap, floor)`, `GrowHeap` ×2+1024 jusqu'à `MAXHEAP` = 64M cellules, floor lu par
+  `PropLong`/`HeapFloor` (mêmes fichiers, même précédence). `HEAPCAP` = `heapCap`.
+  Conséquence : `obcvm OC.obc …` fonctionne avec un `OC.props` (`heap=64M`) à côté de
+  OC.obc (OC.Mod a besoin de ~21,5M–38,5M cellules). Croissance mesurée identique à la C
+  (`HeapGrow.Mod` : 8192 → 401068 des deux côtés).
+
+## 6. Le compilateur en Oberon : OC.Mod ✅
+
+- `selfhost/OCS.Mod` (lexer, ~470 lignes) + `selfhost/OC.Mod` (~3980 lignes, 120 procs) :
+  parseur single-pass qui émet du `.obc` **octet-identique** au stage-0 sur tous les
+  exemples (phase `PASS-OC` = `cmp`), et **se compile lui-même au point fixe**
+  (OC.obc → OC2.obc → OC3.obc identiques).
+- Backend C : `obvm OC.obc X.Mod -c [-e|--embed] -o X.c` → gcc → exécutable natif ;
+  point fixe C vérifié (`oc2` recompile OC.Mod en C identique). Phase `PASS-OCC`.
+- Binaires natifs embarqués : `build/bin/obcc.exe` (OC.Mod compilé natif) et
+  `build/bin/obcvm.exe` (VM.Mod compilé natif), construits par le build racine.
+
+## 7. Benchmarks compilateurs (02/12, `Bench2.Mod` = 54 Ko / 200 procs, .obc identique cmp)
+
+| Configuration | Temps | × vs C |
+|---|---|---|
+| `obc.exe` (C) | ~80 ms | 1,0 |
+| `obcc.exe` (OC.Mod → C → gcc, natif) | ~233 ms | ×3 |
+| `obvm OC.obc` (OC.Mod sur VM C) | ~466 ms | ×6 |
+| `obcvm OC.obc` (OC.Mod sur VM.Mod natif, `OC.props heap=64M`) | ~14,3 s | ×180 |
+
+Sur OC.Mod lui-même (~4000 lignes) : 90 ms / 450 ms / 1,35 s / ~49 s.
+Conclusion : la chaîne 100 % Oberon produit le même bytecode mais coûte ~2 niveaux
+d'interprétation ; le chemin performant reste `obc` (compile) et `ob2c`+gcc (exécution).
+
+## 8. Plan d'exécution — tout est livré ✅
 
 | Étape | Livrable | Validé par |
 |---|---|---|
-| 0 ✅ | toolchain C `obc`/`obvm`/`obdis` | `bootstrap/tests/run_tests.sh` |
-| 1 ✅ | module `SYSTEM` + opérateurs bitwise + casts dans le stage-0 (builtins 40–54) | `SysDemo` : args, bitwise 64 bits, casts, `TICKS`, `EXIT` |
-| 2 ✅ | computed goto dans `vm.c` (`OPLABEL` + `dispatchTab` dans `vmRun`) | 16 tests au vert ; `Bench` : 2133 ms vs 3067 ms en switch (×1,44) |
-| 3 ✅ | `ob2c` : `.obc` → C déroulé (une fonction/proc, `goto`, `procTab`), runtime extrait dans `rt.c`, `push/pop` en `static inline` | toute la suite de tests en natif (`PASS-C`, 32/32) ; `Bench` : **587 ms natif vs 2133–2344 ms obvm (×4)** |
-| 4 ✅ | `selfhost/VM.Mod` (~700 lignes Oberon) : loader `.obc`, tas/pile/frames, mémoire taggée, builtins guest réimplémentés en Oberon via le `SYSTEM` du host (casts 51–54) | phase `PASS-VM` de la suite : **51/51** (17 exemples × VM / C natif / VM.Mod) ; Queens : 74 ms obvm vs ~2 s VM.Mod-sur-obvm (~27×) |
-| 5 ✅ | `VM.Mod` transpilé par `ob2c` + gcc (`vm_native`) | phase `PASS-VMN` : **68/68** (17 ex. × 4 moteurs) ; Queens : 805 ms VM.Mod natif vs 1986 ms VM.Mod-sur-obvm vs 74 ms obvm |
-| 6 | compilateur en Oberon émettant du C | il se compile lui-même (`oc.obc` → `oc.c` → gcc → `oc2`), `bootstrap/tests/expected/` comme banc de régression |
+| 0 ✅ | toolchain C `obc`/`obvm`/`obdis`/`ob2c` | `run_tests.sh` (366/366) |
+| 1 ✅ | module SYSTEM + bitwise + casts (40–54) | `SysDemo.Mod` |
+| 2 ✅ | computed goto dans `vm.c` | Bench : ×1,44 vs switch |
+| 3 ✅ | `ob2c` .obc → C (+ `--embed`) | phases PASS-C / PASS-EMBED |
+| 4 ✅ | `selfhost/VM.Mod` (threaded code) | phase PASS-VM |
+| 5 ✅ | VM.Mod natif (`obcvm.exe`) | phase PASS-VMN |
+| 6 ✅ | `OCS.Mod` + `OC.Mod` → .obc identique + backend C, point fixe | phases PASS-OC / PASS-OCC / PASS-OBCC |
+
+## 9. Reste à faire (hors de cette feuille de route)
+
+- GUI : projet séparé `oberon-gui` (SDL2 + Nuklear, `lib/Gui.Mod` pur Oberon via FFI).
+- Profiler VM.Mod (compteurs par handler) puis superinstructions restantes (§2.3).
+- Validation de la branche POSIX du FFI (`dlopen`/`dlsym`) sur Linux/macOS — voir docs/FFI.md.
+- `SYSTEM.SIZE` (rapport §9.6) non implémenté — à ajouter si besoin réel.
