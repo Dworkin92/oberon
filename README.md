@@ -375,10 +375,10 @@ Détail complet : `bootstrap/src/ob.h` (enum des opcodes) et `obdis.exe` pour le
 - Pas de `WITH`, pas de `DISPOSE`, pas de GC (`NEW` n'est jamais libéré).
 - Records uniquement via pointeurs (`VAR r: Rec` est refusé ; utiliser `POINTER TO Rec` + `NEW`).
 - Tableaux d'éléments scalaires/pointeurs uniquement (pas de `ARRAY OF Record` en ligne).
-- Open arrays (`ARRAY OF T`) uniquement en paramètres formels ; `LEN(a, 0)` donne la taille réelle passée (ex. `bootstrap/examples/OpenArr.Mod`).
+- Open arrays (`ARRAY OF T`) en paramètres formels, et — depuis le 02/12 — aussi en déclaration de type pour `NEW(p, n)` (`POINTER TO ARRAY OF T`) ; `LEN(a, 0)` donne la taille réelle passée (ex. `bootstrap/examples/OpenArr.Mod`, `NewN.Mod`).
 - `INTEGER` = 32 bits, `LONGINT` = 64 bits, `SET` = 32 éléments, `CHAR` = point de code.
 - `Out.Real` utilise le format `%g`.
-- Prévu pour la suite (voir [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md)) : `LONGINT` + le module `Files` (et bientôt `SYSTEM`) suffisent à lire/écrire des `.obc` depuis un programme Oberon.
+- `LONGINT` + `Files` + `SYSTEM` permettent de lire/écrire des `.obc` depuis un programme Oberon : c'est ce que fait le compilateur auto-hébergé `OC.Mod` (voir [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md)).
 
 ## Bibliothèque (`lib/`)
 
