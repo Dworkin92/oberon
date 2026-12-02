@@ -27,6 +27,7 @@ CONST
   OP_LLT=79; OP_LLE=80; OP_LGT=81; OP_LGE=82; OP_LEQ=83; OP_LNE=84;
   OP_L2I=85; OP_JUMPTABLE=86; OP_DISPOSE=87; OP_PROCVAL=88; OP_CALLP=89;
   OP_IMIN=90; OP_IMAX=91; OP_LMIN=92; OP_LMAX=93; OP_FMIN=94; OP_FMAX=95;
+  OP_NEW_DYN=96;  (* NEW(p, n): u8 mod, u32 typeidx; pop n — pointer to open array *)
 
   (* type kinds — match model.h *)
   TK_UNDEF=0; TK_NIL=1; TK_INT=2; TK_REAL=3; TK_BOOL=4; TK_CHAR=5; TK_SET=6;
@@ -2209,12 +2210,23 @@ BEGIN
       Expect(S_LPAREN);
       a := ReadFirstIdent(m2);
       t := ParseDesignator(M_ADDR, a, m2);
-      IF (t.kind # TK_POINTER) OR
-         ~((t.to.kind = TK_RECORD) OR ((t.to.kind = TK_ARRAY) & ~t.to.isOpen)) THEN
-        Err("NEW requires a pointer to record or to fixed array variable")
-      END;
+      IF t.kind # TK_POINTER THEN Err("NEW requires a pointer variable") END;
       FindTypeRef(t, m, ix);
-      EmitTypeOp(OP_NEW, m, ix);
+      IF Accept(S_COMMA) THEN
+        (* NEW(p, n): pointer to open array, runtime length (ext) *)
+        IF (t.to.kind # TK_ARRAY) OR ~t.to.isOpen THEN
+          Err("NEW(p, n) requires a pointer to open array (ARRAY OF T)")
+        END;
+        nt := ParseExpression();
+        IF (nt # typeInt) & (nt # typeLongint) THEN Err("NEW length must be INTEGER") END;
+        IF nt = typeLongint THEN Emit(OP_L2I) END;
+        EmitTypeOp(OP_NEW_DYN, m, ix)   (* pops n, pushes new ref *)
+      ELSE
+        IF ~((t.to.kind = TK_RECORD) OR ((t.to.kind = TK_ARRAY) & ~t.to.isOpen)) THEN
+          Err("NEW requires a pointer to record, fixed array, or NEW(p,n) for open array")
+        END;
+        EmitTypeOp(OP_NEW, m, ix)
+      END;
       Emit(OP_STORE_AT);
       Expect(S_RPAREN)
   | PD_DISPOSE:
@@ -3360,7 +3372,8 @@ BEGIN
      (op = OP_JNZ) THEN RETURN 4 END;
   IF (op = OP_CONST_R) OR (op = OP_CONST_L) THEN RETURN 8 END;
   IF (op = OP_LOAD_GLOBAL) OR (op = OP_STORE_GLOBAL) OR (op = OP_ADDR_GLOBAL) OR (op = OP_NEW) OR
-     (op = OP_ALLOC_ARRAY) OR (op = OP_ISTYPE) OR (op = OP_CHECKTYPE) OR (op = OP_DISPOSE) THEN
+     (op = OP_NEW_DYN) OR (op = OP_ALLOC_ARRAY) OR (op = OP_ISTYPE) OR (op = OP_CHECKTYPE) OR
+     (op = OP_DISPOSE) THEN
     RETURN 5
   END;
   IF (op = OP_CALL) OR (op = OP_PROCVAL) THEN RETURN 12 END;
@@ -3626,6 +3639,9 @@ BEGIN
     | OP_NEW:
         b := ORD(cBuf[pc]); INC(pc); a := Rd32(pc);
         WS("  push(vm, rtNew(vm, "); CI(b); WS(", "); CI(a); CS("));")
+    | OP_NEW_DYN:
+        b := ORD(cBuf[pc]); INC(pc); a := Rd32(pc);
+        WS("  { Cell n = pop(vm); push(vm, rtNewDyn(vm, "); CI(b); WS(", "); CI(a); CS(", n)); }")
     | OP_DISPOSE:
         b := ORD(cBuf[pc]); INC(pc); a := Rd32(pc);
         WS("  rtDispose(vm, pop(vm), "); CI(b); WS(", "); CI(a); CS(");")

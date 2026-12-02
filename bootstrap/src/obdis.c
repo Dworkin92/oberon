@@ -29,7 +29,7 @@ static const char *opName(int op) {
     "LLT", "LLE", "LGT", "LGE", "LEQ", "LNE", "L2I",
     "JUMPTABLE",
     "DISPOSE",
-    "PROCVAL", "CALLP", "IMIN", "IMAX", "LMIN", "LMAX", "FMIN", "FMAX"
+    "PROCVAL", "CALLP", "IMIN", "IMAX", "LMIN", "LMAX", "FMIN", "FMAX", "NEW_DYN"
   };
   if (op >= 0 && op < OP_COUNT) return names[op];
   return "?";
@@ -47,7 +47,7 @@ static int argKind(int op) {
     case OP_JMP: case OP_JZ: case OP_JNZ: return A_JMP;
     case OP_CALL: return A_CALL;
     case OP_PROCVAL: return A_CALL; /* u32 lmod, u32 proc, u32 steps */
-    case OP_NEW: case OP_ALLOC_ARRAY: case OP_ISTYPE: case OP_CHECKTYPE: case OP_DISPOSE: return A_TYPEOP;
+    case OP_NEW: case OP_NEW_DYN: case OP_ALLOC_ARRAY: case OP_ISTYPE: case OP_CHECKTYPE: case OP_DISPOSE: return A_TYPEOP;
     case OP_JUMPTABLE: return A_TABLE;
     default: return A_NONE;
   }

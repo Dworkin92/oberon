@@ -51,6 +51,7 @@ enum {
   OP_IMIN, OP_IMAX,                             /* pop b, pop a, push min/max (INTEGER cells) */
   OP_LMIN, OP_LMAX,                             /* LONGINT */
   OP_FMIN, OP_FMAX,                             /* REAL */
+  OP_NEW_DYN,                                   /* u8 mod, u32 typeidx; pop n: NEW(p, n) on pointer to open array (ext) */
   OP_COUNT
 };
 

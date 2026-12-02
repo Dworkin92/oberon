@@ -1661,11 +1661,20 @@ static void predefinedStatement(Obj *o) {
       expect(S_LPAREN);
       int m2; Obj *a = readFirstIdent(&m2);
       Type *t = parseDesignator(M_ADDR, a, m2);
-      if (t->kind != TK_POINTER ||
-          !(t->to->kind == TK_RECORD || (t->to->kind == TK_ARRAY && !t->to->isOpen)))
-        obError(line, "NEW requires a pointer to record or to fixed array variable");
+      if (t->kind != TK_POINTER) obError(line, "NEW requires a pointer variable");
       int m, ix; findTypeRef(t, &m, &ix);
-      emitTypeOp(OP_NEW, m, ix);
+      if (accept(S_COMMA)) { /* NEW(p, n): pointer to open array, runtime length (ext) */
+        if (t->to->kind != TK_ARRAY || !t->to->isOpen)
+          obError(line, "NEW(p, n) requires a pointer to open array (ARRAY OF T)");
+        Type *nt = parseExpression();
+        if (nt != typeInt && nt != typeLongint) obError(line, "NEW length must be INTEGER");
+        if (nt == typeLongint) emit(OP_L2I);
+        emitTypeOp(OP_NEW_DYN, m, ix); /* pops n, pushes new ref */
+      } else {
+        if (!(t->to->kind == TK_RECORD || (t->to->kind == TK_ARRAY && !t->to->isOpen)))
+          obError(line, "NEW requires a pointer to record, fixed array, or NEW(p,n) for open array");
+        emitTypeOp(OP_NEW, m, ix);
+      }
       emit(OP_STORE_AT);
       expect(S_RPAREN);
       return;

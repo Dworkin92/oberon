@@ -38,7 +38,8 @@ CONST
   OP_DISPOSE = 87;
   OP_PROCVAL = 88; OP_CALLP = 89;
   OP_IMIN = 90; OP_IMAX = 91; OP_LMIN = 92; OP_LMAX = 93; OP_FMIN = 94; OP_FMAX = 95;
-  OP_COUNT = 96;
+  OP_NEW_DYN = 96;  (* NEW(p, n): u8 mod, u32 typeidx; pop n — pointer to open array *)
+  OP_COUNT = 97;
 
   (* fused (load-time peephole) handler ids: internal to threaded code, never in .obc;
      a fused sequence occupies exactly the byte length of the original sequence,
@@ -140,7 +141,7 @@ BEGIN
     OP_CONST_I, OP_CONST_S, OP_LOAD_LOCAL, OP_STORE_LOCAL, OP_ADDR_LOCAL, OP_LEN, OP_COPY,
     OP_JMP, OP_JZ, OP_JNZ: RETURN 4
   | OP_CONST_R, OP_CONST_L: RETURN 8
-  | OP_LOAD_GLOBAL, OP_STORE_GLOBAL, OP_ADDR_GLOBAL, OP_NEW, OP_ALLOC_ARRAY,
+  | OP_LOAD_GLOBAL, OP_STORE_GLOBAL, OP_ADDR_GLOBAL, OP_NEW, OP_NEW_DYN, OP_ALLOC_ARRAY,
     OP_ISTYPE, OP_CHECKTYPE, OP_DISPOSE: RETURN 5
   | OP_CALL, OP_PROCVAL: RETURN 12
   ELSE RETURN 0
@@ -1158,13 +1159,36 @@ BEGIN
         ELSE msgbuf := "NEW on unsupported pointee"; Fatal END
 END H_OP_NEW;
 
+PROCEDURE H_OP_NEW_DYN();
+BEGIN
+ lmod := SYSTEM.L2I(code[cofs+pc]); u := RD32(cofs+pc+1); pc := pc+5;
+        g := map[cur, lmod];
+        IF tkind[g, SYSTEM.L2I(u)] # TK_POINTER THEN msgbuf := "NEW(p,n) on non-pointer type"; Fatal END;
+        to := tto[g, SYSTEM.L2I(u)];
+        IF (to < 0) OR (tkind[g, to] # TK_ARRAY) OR (ttotal[g, to] # 1073741823) THEN
+          msgbuf := "NEW(p,n) requires a pointer to open array"; Fatal
+        END;
+        n := SYSTEM.L2I(Pop());
+        IF n < 0 THEN msgbuf := "negative array length"; Fatal END;
+        total := n * ElemCells(g, to);   (* header total = cell count *)
+        slot := HeapAlloc(3 + total);     (* ndim=1: header [-1, n, cells] *)
+        heap[slot] := -1; heap[slot+1] := n; heap[slot+2] := total;
+        Push(slot)
+END H_OP_NEW_DYN;
+
 PROCEDURE H_OP_DISPOSE();
 BEGIN
  lmod := SYSTEM.L2I(code[cofs+pc]); u := RD32(cofs+pc+1); pc := pc+5;
         g := map[cur, lmod]; a := Pop(); ref := SYSTEM.L2I(MemRead(a));
         IF ref # 0 THEN
           IF (tkind[g, SYSTEM.L2I(u)] = TK_POINTER) & (tto[g, SYSTEM.L2I(u)] >= 0) THEN
-            n := ObjSize(g, tto[g, SYSTEM.L2I(u)]);
+            to := tto[g, SYSTEM.L2I(u)];
+            IF (tkind[g, to] = TK_ARRAY) & (ttotal[g, to] = 1073741823) THEN
+              i := -SYSTEM.L2I(heap[ref]);          (* open array: ndim from object header *)
+              n := i + 2 + SYSTEM.L2I(heap[ref+i+1])
+            ELSE
+              n := ObjSize(g, to)
+            END;
             IF n <= 0 THEN msgbuf := "DISPOSE on unsupported pointee"; Fatal END;
             HeapFree(ref, n); MemWrite(a, 0)
           ELSE msgbuf := "DISPOSE on non-pointer type"; Fatal END
@@ -1759,6 +1783,7 @@ BEGIN
   handlers[OP_TO_ADDR] := H_OP_TO_ADDR;
   handlers[OP_RET] := H_OP_RET;
   handlers[OP_NEW] := H_OP_NEW;
+  handlers[OP_NEW_DYN] := H_OP_NEW_DYN;
   handlers[OP_DISPOSE] := H_OP_DISPOSE;
   handlers[OP_PROCVAL] := H_OP_PROCVAL;
   handlers[OP_CALLP] := H_OP_CALLP;

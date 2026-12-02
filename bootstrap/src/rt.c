@@ -149,6 +149,22 @@ Cell rtNew(VM *vm, int lmod, int typeidx) {
   return 0;
 }
 
+/* OP_NEW_DYN: NEW(p, n) — allocate an open array of runtime length n (ext) */
+Cell rtNewDyn(VM *vm, int lmod, int typeidx, Cell n) {
+  VMMod *cur = vm->mods[vm->frames[vm->fp - 1].mod];
+  VMMod *tm = vm->mods[cur->map[lmod]];
+  Type *pt = tm->lm->types[typeidx];
+  if (pt->kind != TK_POINTER || !pt->to || pt->to->kind != TK_ARRAY || !pt->to->isOpen)
+    vmRuntimeError(vm, "NEW(p,n) requires a pointer to open array");
+  if (n < 0) vmRuntimeError(vm, "negative array length");
+  int cells = (int)n * typeElemCells(pt->to->elem);
+  int h = heapAlloc(vm, 3 + cells); /* ndim=1: header [-1, n, cells] */
+  vm->heap[h] = -1;
+  vm->heap[h + 1] = n;
+  vm->heap[h + 2] = cells;
+  return h;
+}
+
 /* OP_DISPOSE: free the object referenced by the pointer in slot `slotAddr`, set NIL */
 void rtDispose(VM *vm, Cell slotAddr, int lmod, int typeidx) {
   VMMod *cur = vm->mods[vm->frames[vm->fp - 1].mod];
@@ -156,7 +172,17 @@ void rtDispose(VM *vm, Cell slotAddr, int lmod, int typeidx) {
   Type *pt = tm->lm->types[typeidx];
   Cell ref = memRead(vm, slotAddr);
   if (ref != 0) {
-    int size = (pt->kind == TK_POINTER && pt->to) ? heapObjSize(pt->to) : 0;
+    int size = 0;
+    if (pt->kind == TK_POINTER && pt->to) {
+      Type *to = pt->to;
+      if (to->kind == TK_ARRAY && to->isOpen) {
+        /* open array: real size is in the object header, not the type */
+        int nd = -(int)vm->heap[(int)ref];
+        size = nd + 2 + (int)vm->heap[(int)ref + nd + 1];
+      } else {
+        size = heapObjSize(to);
+      }
+    }
     if (size <= 0) vmRuntimeError(vm, "DISPOSE on unsupported pointee");
     heapFree(vm, (int)ref, size);
     memWrite(vm, slotAddr, 0);

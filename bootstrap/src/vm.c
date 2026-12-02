@@ -76,6 +76,7 @@ void vmRun(VM *vm) {
     [OP_CALL] = &&L_OP_CALL,
     [OP_RET] = &&L_OP_RET,
     [OP_NEW] = &&L_OP_NEW,
+    [OP_NEW_DYN] = &&L_OP_NEW_DYN,
     [OP_ALLOC_ARRAY] = &&L_OP_ALLOC_ARRAY,
     [OP_ELEM_ADDR] = &&L_OP_ELEM_ADDR,
     [OP_LEN] = &&L_OP_LEN,
@@ -302,6 +303,15 @@ void vmRun(VM *vm) {
                ((uint32_t)code[pc+2] << 16) | ((uint32_t)code[pc+3] << 24);
         pc += 4;
         push(vm, rtNew(vm, lmod, (int)u32a));
+        break;
+      }
+      case OP_NEW_DYN: OPLABEL(OP_NEW_DYN) {
+        int lmod = code[pc++];
+        u32a = (uint32_t)code[pc] | ((uint32_t)code[pc+1] << 8) |
+               ((uint32_t)code[pc+2] << 16) | ((uint32_t)code[pc+3] << 24);
+        pc += 4;
+        Cell n = pop(vm);
+        push(vm, rtNewDyn(vm, lmod, (int)u32a, n));
         break;
       }
       case OP_DISPOSE: OPLABEL(OP_DISPOSE) {

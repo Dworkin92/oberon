@@ -39,7 +39,7 @@ static int operandLen(int op) {
     case OP_CONST_R: case OP_CONST_L:
       return 8;
     case OP_LOAD_GLOBAL: case OP_STORE_GLOBAL: case OP_ADDR_GLOBAL:
-    case OP_NEW: case OP_ALLOC_ARRAY: case OP_ISTYPE: case OP_CHECKTYPE: case OP_DISPOSE:
+    case OP_NEW: case OP_NEW_DYN: case OP_ALLOC_ARRAY: case OP_ISTYPE: case OP_CHECKTYPE: case OP_DISPOSE:
       return 5; /* u8 mod + u32 */
     case OP_CALL:
       return 12;
@@ -248,6 +248,12 @@ static void emitProc(int gid, int pidx, LProc *lp) {
         int lmod = c[pc++];
         a = rd32(c, &pc);
         E("  push(vm, rtNew(vm, %d, %uu));\n", lmod, a);
+        break;
+      }
+      case OP_NEW_DYN: {
+        int lmod = c[pc++];
+        a = rd32(c, &pc);
+        E("  { Cell n = pop(vm); push(vm, rtNewDyn(vm, %d, %uu, n)); }\n", lmod, a);
         break;
       }
       case OP_DISPOSE: {

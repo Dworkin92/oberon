@@ -233,3 +233,9 @@
   - Sérialisation .obc déjà OK (sentinelle 0xFFFFFFFF pour isOpen, module.c).
   - Test manuel `OpenArr.Mod` (TYPE OA = ARRAY OF INTEGER; P = POINTER TO OA) compile+run OK ;
   - NEW(p, n) = étape 2 (pas encore fait : NEW(p) sur pointeur open toujours refusé).
+
+- **02/12 (soir) — étape 2 : `NEW(p, n)` (longueur runtime pour pointeur vers open array)**,
+  nouvel opcode append-only **`OP_NEW_DYN` = 96** (`OP_COUNT` = 97), encodage type-op (u8 mod, u32 typeidx, 5 octets), `n` popé de la pile :
+  - rt.c `rtNewDyn` (header `[-1, n, n*elemCells]`), rtDispose lit la taille dans l'en-tête objet pour les open arrays ; vm.c dispatch + case ; obdis (nom NEW_DYN, A_TYPEOP) ; ob2c (classe + émission C `rtNewDyn`) ; parser.c PD_NEW accepte `, expr` si pointee open array (sinon NEW(p) inchangé, message d'erreur clair).
+  - VM.Mod : const, OpLen, `H_OP_NEW_DYN`, `handlers[OP_NEW_DYN]`, H_OP_DISPOSE lit l'en-tête pour open array. OC.Mod : const, OpLen, PD_NEW, émetteur C backend.
+  - Test `examples/NewN.Mod` (NEW(p,10), LEN, index, NEW(p,4), DISPOSE) → `LEN=10 / 9 81 / LEN2=4 / NIL ok` identique sur obvm, natif ob2c+gcc, VM.Mod sur obvm ; OC.Mod parité byte-identique + point fixe OK. Ajouté à run_tests.sh → attendu 354/354.

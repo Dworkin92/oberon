@@ -68,6 +68,7 @@ void heapFree(VM *vm, int ref, int size);
 int heapObjSize(Type *t);        /* cells occupied by an object of type t (array or record) */
 int allocArrayObj(VM *vm, Type *t);
 Cell rtNew(VM *vm, int lmod, int typeidx);          /* OP_NEW: record or array pointer */
+Cell rtNewDyn(VM *vm, int lmod, int typeidx, Cell n); /* OP_NEW_DYN: NEW(p, n), pointer to open array, runtime length */
 void rtDispose(VM *vm, Cell slotAddr, int lmod, int typeidx); /* OP_DISPOSE: free + NIL */
 Cell rtProcVal(VM *vm, int lmod, int pidx, int steps); /* OP_PROCVAL: plain proc value or closure snapshot */
 void rtCallP(VM *vm, Cell pv);                     /* OP_CALLP: indirect call through proc value */
