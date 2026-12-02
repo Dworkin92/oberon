@@ -20,7 +20,7 @@ LIB = $(BUILD)/lib
 INC = $(BUILD)/include
 GEN = $(BUILD)/gen
 OBJ = $(BUILD)/obj
-HELPERS = ob lexer model module parser rt vm ffi_glue
+HELPERS = ob lexer model module parser rt vm ffi_glue proc_glue
 HELPER_O = $(patsubst %,$(OBJ)/%.o,$(HELPERS))
 
 UNAME_S := $(shell uname -s)

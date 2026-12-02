@@ -30,7 +30,8 @@ enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
        B_FFI_GETENV = 90, B_FFI_EXEPATH,
        B_BYTECHK = 92, B_PACK, B_UNPK, /* Oberon-07 BYTE range check + PACK/UNPK (append-only) */
        B_FFI_CALLCA = 95, /* CALLCA(fn, n, argsPtr): args via tableau int64 (append-only) */
-       B_SYS_ADR = 96, B_SYS_GET, B_SYS_PUT, B_SYS_VAL, B_SYS_HEAPCAP }; /* SYSTEM.ADR/GET/PUT/VAL/HEAPCAP (append-only) */
+       B_SYS_ADR = 96, B_SYS_GET, B_SYS_PUT, B_SYS_VAL, B_SYS_HEAPCAP,
+       B_PROC_RUN = 101, B_PROC_CAPTURE, B_PROC_PIPE }; /* SYSTEM.ADR/GET/PUT/VAL/HEAPCAP + subprocesses (append-only) */
 
 #define M_VAL 0
 #define M_ADDR 1
@@ -300,6 +301,15 @@ static void makeBuiltinModules(void) {
   { int vval[2] = {0, 0};
     *st = mkBuiltinProc("VAL", B_SYS_VAL, 2, vval, (Type *[]){typeAny, typeAny}); (*st)->type = typeAny; st = &(*st)->next; }
   *st = mkBuiltinProc("HEAPCAP", B_SYS_HEAPCAP, 0, NULL, NULL); (*st)->type = typeLongint; st = &(*st)->next;
+  /* subprocesses (proc_glue.c, ids 101-103) */
+  { int z1v[1] = {0};
+    *st = mkBuiltinProc("RUN", B_PROC_RUN, 1, z1v, (Type *[]){typeCharArrayAny}); (*st)->type = typeLongint; st = &(*st)->next; }
+  { int z3v[3] = {0, 1, 1};
+    Type *t3v[3] = {typeCharArrayAny, typeCharArrayAny, typeCharArrayAny};
+    *st = mkBuiltinProc("CAPTURE", B_PROC_CAPTURE, 3, z3v, t3v); (*st)->type = typeLongint; st = &(*st)->next; }
+  { int z4v[4] = {0, 0, 1, 1};
+    Type *t4v[4] = {typeCharArrayAny, typeCharArrayAny, typeCharArrayAny, typeCharArrayAny};
+    *st = mkBuiltinProc("PIPE", B_PROC_PIPE, 4, z4v, t4v); (*st)->type = typeLongint; st = &(*st)->next; }
   builtinSystem = system;
 }
 

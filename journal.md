@@ -252,3 +252,16 @@
   **Cas final débloqué** : `obcvm tests/out/OC.obc Bench2.Mod` avec `OC.props` (`heap=64M`) à côté
   de OC.obc → compile en 14,3 s, .obc octet-identique au stage-0. Tests : HeapGrow ajouté
   (8 phases) → attendu 364/364.
+
+- **02/12 (soir, 3) — sous-processus : `SYSTEM.RUN` / `CAPTURE` / `PIPE` (builtins 101–103)** :
+  - nouveau glue C `bootstrap/src/proc_glue.c` (`obProcRun` = system()+exit code ; `obProcIO` =
+    CreateProcessA avec **fichiers temp** pour stdin/stdout/stderr — handles marqués
+    `HANDLE_FLAG_INHERIT` (bug trouvé : sans ça le fils voit des handles invalides) ; branche
+    POSIX fork/dup2/execl("sh","-c")). Ajouté aux objets de build.cmd + Makefile.
+  - parser.c : membres SYSTEM RUN(1)/CAPTURE(3)/PIPE(4) → LONGINT ; rt.c : cas 101–103
+    (`strToArray` pour écrire retour dans les tableaux VAR), tables nparams/hasResult.
+  - VM.Mod : consts, tables, `CallBuiltin` forward vers le host (`CopyToGuest`, buffers 8192 ;
+    `RefToStr` passé en `VAR buf: ARRAY OF CHAR`). OC.Mod : consts + membres. obdis/ob2c : rien
+    (appels builtins génériques). Parité OC byte-identique + point fixe OK.
+  - test `examples/ProcRun.Mod` : `rc=3` (exit 3), `cap=0 [hello]`, `err=[oops ]`,
+    `pipe=0 [a b ]` (sort via stdin) — identique obvm / natif / VM.Mod. 8 phases → attendu 374/374.

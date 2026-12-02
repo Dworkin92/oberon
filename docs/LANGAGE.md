@@ -267,7 +267,18 @@ PROCEDURE ADR(VAR x: ANY): LONGINT;              (* adresse de x (rapport §9.6)
 PROCEDURE GET(a: LONGINT; VAR x: ANY);           (* x := contenu mémoire à l'adresse a *)
 PROCEDURE PUT(a: LONGINT; x: LONGINT);           (* écrit x à l'adresse a *)
 PROCEDURE HEAPCAP(): LONGINT;                    (* capacité du tas de la VM, en cellules *)
+PROCEDURE RUN(cmd: ARRAY OF CHAR): LONGINT;      (* lance cmd via le shell, hérite des stdio, retourne le code de sortie *)
+PROCEDURE CAPTURE(cmd: ARRAY OF CHAR; VAR out, err: ARRAY OF CHAR): LONGINT;
+                                                 (* capture stdout→out, stderr→err (tronqués, 0X final), code de sortie *)
+PROCEDURE PIPE(cmd: ARRAY OF CHAR; in: ARRAY OF CHAR; VAR out, err: ARRAY OF CHAR): LONGINT;
+                                                 (* idem + envoie `in` sur l'entrée standard du fils *)
 ```
+
+`RUN`/`CAPTURE`/`PIPE` (ext, 02/12 — builtins 101–103, glue C `proc_glue.c`) lancent des
+**sous-processus** : exécutés via `cmd /c` (Windows) ou `sh -c` (POSIX), en synchrone, avec
+redirection par fichiers temporaires (pas d'interblocage). `CAPTURE`/`PIPE` écrivent dans
+les tableaux passés (tronqués à `LEN-1`, terminés par `0X`). Test : `examples/ProcRun.Mod`.
+Sous VM.Mod, `in`/`out`/`err` sont tronqués à 8191 caractères (buffers internes).
 
 `SYSTEM.VAL(T, x)` (rapport §9.6) est un **cast au niveau cellule**, traité par le
 compilateur : aucun code n'est émis, la valeur de `x` est reinterpretée comme `T`

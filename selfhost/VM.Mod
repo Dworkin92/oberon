@@ -71,6 +71,7 @@ CONST
   B_FFI_CALLCA = 95;  (* CALLCA(fn, n, argsPtr) *)
   B_SYS_ADR = 96; B_SYS_GET = 97; B_SYS_PUT = 98; B_SYS_VAL = 99;  (* ADR/GET/PUT/VAL, report §9.6 *)
   B_SYS_HEAPCAP = 100;  (* capacity of the guest heap in cells *)
+  B_PROC_RUN = 101; B_PROC_CAPTURE = 102; B_PROC_PIPE = 103;  (* subprocesses (proc_glue.c) *)
 
   (* --- type kinds (bootstrap/src/model.h) --- *)
   TK_ARRAY = 7; TK_RECORD = 8; TK_POINTER = 9; TK_LONGINT = 10; TK_PROC = 11; TK_BYTE = 12;
@@ -372,7 +373,7 @@ BEGIN
 END;
 
 (* ---------- guest Files ---------- *)
-PROCEDURE RefToStr(ref: LONGINT; VAR buf: ARRAY 256 OF CHAR);
+PROCEDURE RefToStr(ref: LONGINT; VAR buf: ARRAY OF CHAR);
 VAR ndim, total, i, n, r: INTEGER;
 BEGIN
   n := 0;
@@ -387,6 +388,18 @@ BEGIN
   END;
   buf[n] := 0X
 END;
+
+(* copy a host string into a guest char array (VAR slot address), NUL-terminated, truncated *)
+PROCEDURE CopyToGuest(VAR s: ARRAY OF CHAR; addr: LONGINT);
+VAR ref, ndim, total, hdr, n, i: INTEGER;
+BEGIN
+  ref := SYSTEM.L2I(MemRead(addr));
+  ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+  n := 0; WHILE s[n] # 0X DO INC(n) END;
+  IF n > total - 1 THEN n := total - 1 END;
+  FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(s[i]) END;
+  heap[ref+hdr+n] := 0
+END CopyToGuest;
 
 PROCEDURE FB32(o: INTEGER): LONGINT;
 BEGIN RETURN fbuf[o] + fbuf[o+1]*256 + fbuf[o+2]*65536 + fbuf[o+3]*16777216 END;
@@ -865,6 +878,9 @@ BEGIN
   | 95: RETURN 3                        (* CALLCA(fn, n, argsPtr) *)
   | 96: RETURN 1                        (* ADR *)
   | 97, 98, 99: RETURN 2                (* GET, PUT, VAL *)
+  | 101: RETURN 1                       (* RUN(cmd) *)
+  | 102: RETURN 3                       (* CAPTURE(cmd, VAR out, VAR err) *)
+  | 103: RETURN 4                       (* PIPE(cmd, in, VAR out, VAR err) *)
   ELSE RETURN 0 (* 4, 47, 49 *)
   END
 END;
@@ -874,7 +890,7 @@ BEGIN
   CASE id OF
     20, 21, 23, 25, 27, 28, 29, 31, 32,
     40, 41, 42, 43, 44, 45, 46, 47, 49, 51, 52, 53, 54,
-    80, 81, 82, 84, 86, 88, 90, 91, 92, 95, 96, 99, 100: RETURN 1  (* 92 = BYTECHK, 95 = CALLCA, 96 = ADR, 99 = VAL, 100 = HEAPCAP *)
+    80, 81, 82, 84, 86, 88, 90, 91, 92, 95, 96, 99, 100, 101, 102, 103: RETURN 1  (* + HEAPCAP, RUN/CAPTURE/PIPE *)
   ELSE RETURN 0
   END
 END;
@@ -884,6 +900,7 @@ PROCEDURE CallBuiltin(id, base, nparams: INTEGER);
 VAR ref, ndim, total, hdr, i, n, len, h, c, e: INTEGER;
     hf: Files.File; hx: INTEGER; hr: REAL; hc: CHAR;
     hb: ARRAY 256 OF CHAR; nm: ARRAY 256 OF CHAR;
+    ob, eb, ib: ARRAY 8192 OF CHAR;  (* subprocess capture buffers (RUN/CAPTURE/PIPE) *)
     v, bits: LONGINT;
 BEGIN
   CASE id OF
@@ -990,6 +1007,13 @@ BEGIN
   | 97: MemWrite(stack[base+1], MemRead(stack[base]))                         (* SYSTEM.GET *)
   | 98: MemWrite(stack[base], stack[base+1])                                  (* SYSTEM.PUT *)
   | 100: stack[base] := heapCap                                              (* SYSTEM.HEAPCAP: guest heap capacity (grows x2) *)
+  | 101: RefToStr(stack[base], nm); stack[base] := SYSTEM.RUN(nm)            (* RUN(cmd): exit code *)
+  | 102: RefToStr(stack[base], nm);                                           (* CAPTURE(cmd, VAR out, VAR err) *)
+      stack[base] := SYSTEM.CAPTURE(nm, ob, eb);
+      CopyToGuest(ob, stack[base+1]); CopyToGuest(eb, stack[base+2])
+  | 103: RefToStr(stack[base], nm); RefToStr(stack[base+1], ib);             (* PIPE(cmd, in, VAR out, VAR err) *)
+      stack[base] := SYSTEM.PIPE(nm, ib, ob, eb);
+      CopyToGuest(ob, stack[base+2]); CopyToGuest(eb, stack[base+3])
   | 95: stack[base] := SYSTEM.CALLCA(stack[base], SYSTEM.L2I(stack[base+1]), stack[base+2])  (* FFI CALLCA *)
   | 92: (* BYTECHK(v): range 0..255, value passes through *)
       v := stack[base];

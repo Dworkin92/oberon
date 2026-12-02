@@ -1,0 +1,4 @@
+rc=3
+cap=0 [hello]
+err=[oops ]
+pipe=0 [a b ]

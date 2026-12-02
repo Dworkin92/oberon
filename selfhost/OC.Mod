@@ -58,6 +58,7 @@ CONST
   B_FFI_GETENV=90; B_FFI_EXEPATH=91; B_BYTECHK=92; B_PACK=93; B_UNPK=94; B_FFI_CALLCA=95;
   B_SYS_ADR=96; B_SYS_GET=97; B_SYS_PUT=98; B_SYS_VAL=99;  (* ADR/GET/PUT/VAL, report §9.6 *)
   B_SYS_HEAPCAP=100;  (* guest heap capacity in cells *)
+  B_PROC_RUN=101; B_PROC_CAPTURE=102; B_PROC_PIPE=103;  (* subprocesses (proc_glue.c) *)
 
   M_VAL=0; M_ADDR=1; M_VARARG=2;
 
@@ -910,6 +911,15 @@ BEGIN
   t2[0] := typeAny; t2[1] := typeAny;
   o := MkBuiltinProc("VAL", B_SYS_VAL, 2, t2, zv); o.typ := typeAny; AppendMember(mh, mt, o);
   o := MkBuiltinProc("HEAPCAP", B_SYS_HEAPCAP, 0, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
+  (* subprocesses (proc_glue.c, ids 101-103) *)
+  t1[0] := typeCharArrayAny;
+  o := MkBuiltinProc("RUN", B_PROC_RUN, 1, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t3[0] := typeCharArrayAny; t3[1] := typeCharArrayAny; t3[2] := typeCharArrayAny;
+  z3[0] := 0; z3[1] := 1; z3[2] := 1;
+  o := MkBuiltinProc("CAPTURE", B_PROC_CAPTURE, 3, t3, z3); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t10[0] := typeCharArrayAny; t10[1] := typeCharArrayAny; t10[2] := typeCharArrayAny; t10[3] := typeCharArrayAny;
+  z10[0] := 0; z10[1] := 0; z10[2] := 1; z10[3] := 1;
+  o := MkBuiltinProc("PIPE", B_PROC_PIPE, 4, t10, z10); o.typ := typeLongint; AppendMember(mh, mt, o);
   system.members := mh; builtinSystem := system
 END MakeBuiltinModules;
 

@@ -33,6 +33,19 @@ static void refToStr(VM *vm, Cell ref, char *buf, int max) {
   buf[n] = 0;
 }
 
+/* write a C string into a guest char array (via its VAR slot address), NUL-terminated, truncated */
+static void strToArray(VM *vm, Cell slotAddr, const char *s) {
+  Cell ref = memRead(vm, slotAddr);
+  if (!ref) vmRuntimeError(vm, "string array is NIL");
+  int ndim = (int)-vm->heap[ref];
+  int total = (int)vm->heap[ref + ndim + 1];
+  int hdr = ndim + 2;
+  int n = (int)strlen(s);
+  if (n > total - 1) n = total - 1;
+  for (int k = 0; k < n; k++) vm->heap[ref + hdr + k] = (unsigned char)s[k];
+  vm->heap[ref + hdr + n] = 0;
+}
+
 static int fileAlloc(VM *vm, FILE *fp) {
   for (int i = 0; i < 256; i++)
     if (!fileTab[i]) {
@@ -830,6 +843,45 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     case 100: /* SYSTEM.HEAPCAP(): capacity of the VM heap in cells (floor from props/env; grows x2) */
       vm->stack[base] = (Cell)vm->heapCap;
       break;
+    case 101: { /* SYSTEM.RUN(cmd): LONGINT — run via shell, inherit stdio, return exit code */
+      char cmd[1024];
+      refToStr(vm, arg[0], cmd, sizeof cmd);
+      vm->stack[base] = (Cell)obProcRun(cmd);
+      break;
+    }
+    case 102: { /* SYSTEM.CAPTURE(cmd, VAR out, VAR err): LONGINT — capture stdout/stderr */
+      char cmd[1024];
+      refToStr(vm, arg[0], cmd, sizeof cmd);
+      Cell outRef = memRead(vm, arg[1]);
+      Cell errRef = memRead(vm, arg[2]);
+      int outCap = outRef ? (int)vm->heap[outRef + (-(int)vm->heap[outRef]) + 1] : 0;
+      int errCap = errRef ? (int)vm->heap[errRef + (-(int)vm->heap[errRef]) + 1] : 0;
+      char *ob = (char *)malloc(outCap > 0 ? outCap : 1);
+      char *eb = (char *)malloc(errCap > 0 ? errCap : 1);
+      long rc = obProcIO(cmd, NULL, 0, ob, outCap, eb, errCap);
+      strToArray(vm, arg[1], ob);
+      strToArray(vm, arg[2], eb);
+      free(ob); free(eb);
+      vm->stack[base] = (Cell)rc;
+      break;
+    }
+    case 103: { /* SYSTEM.PIPE(cmd, in, VAR out, VAR err): LONGINT — + feed stdin from in */
+      char cmd[1024], in[65536];
+      refToStr(vm, arg[0], cmd, sizeof cmd);
+      refToStr(vm, arg[1], in, sizeof in);
+      Cell outRef = memRead(vm, arg[2]);
+      Cell errRef = memRead(vm, arg[3]);
+      int outCap = outRef ? (int)vm->heap[outRef + (-(int)vm->heap[outRef]) + 1] : 0;
+      int errCap = errRef ? (int)vm->heap[errRef + (-(int)vm->heap[errRef]) + 1] : 0;
+      char *ob = (char *)malloc(outCap > 0 ? outCap : 1);
+      char *eb = (char *)malloc(errCap > 0 ? errCap : 1);
+      long rc = obProcIO(cmd, in, (long)strlen(in), ob, outCap, eb, errCap);
+      strToArray(vm, arg[2], ob);
+      strToArray(vm, arg[3], eb);
+      free(ob); free(eb);
+      vm->stack[base] = (Cell)rc;
+      break;
+    }
     default:
       vmRuntimeError(vm, "unknown builtin");
   }
@@ -858,6 +910,7 @@ int builtinHasResult(int id) {
     case 96: /* SYSTEM.ADR */
     case 99: /* SYSTEM.VAL (defensive) */
     case 100: /* SYSTEM.HEAPCAP */
+    case 101: case 102: case 103: /* RUN / CAPTURE / PIPE */
       return 1;
   }
   return 0;
@@ -889,6 +942,9 @@ int builtinNparams(int id) {
     case 96: return 1;            /* SYSTEM.ADR(VAR x) */
     case 97: case 98: return 2;   /* SYSTEM.GET(a, VAR v), PUT(a, v) */
     case 99: return 2;            /* SYSTEM.VAL(T, x) */
+    case 101: return 1;           /* SYSTEM.RUN(cmd) */
+    case 102: return 3;           /* SYSTEM.CAPTURE(cmd, VAR out, VAR err) */
+    case 103: return 4;           /* SYSTEM.PIPE(cmd, in, VAR out, VAR err) */
     /* 47 (ARGC), 49 (TICKS): 0 params -> default */
   }
   return 0;
