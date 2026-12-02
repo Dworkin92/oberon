@@ -87,8 +87,8 @@ int obSearchDirs(const char *fromDir, char dirs[][600], int maxDirs) {
 }
 
 /* ---------- properties file (Java-style *.prop) ----------
- * obPropLong(key, dflt): read key=value from "oberon.prop" in the CWD first,
- * then "$OBERON_HOME/oberon.prop". Lines: key=value, '#' comments, blank lines
+ * obPropLong(key, dflt): read key=value from "oberon.props" in the CWD first,
+ * then "$OBERON_HOME/oberon.props". Lines: key=value, '#' comments, blank lines
  * ignored, whitespace trimmed. Values accept K/M/G suffixes (x1024). */
 long obParseSize(const char *s) { /* number with optional K/M/G suffix */
   while (*s == ' ' || *s == '\t') s++;
@@ -130,9 +130,9 @@ long obPropFileLong(const char *path, const char *key, long dflt, int *found) {
 long obPropLong(const char *key, long dflt) {
   char path[700], home[600];
   const char *cands[2];
-  cands[0] = "oberon.prop";
+  cands[0] = "oberon.props";
   obOberonHome(home, sizeof home);
-  snprintf(path, sizeof path, "%s/oberon.prop", home);
+  snprintf(path, sizeof path, "%s/oberon.props", home);
   cands[1] = path;
   for (int c = 0; c < 2; c++) {
     int found = 0;
@@ -142,7 +142,7 @@ long obPropLong(const char *key, long dflt) {
   return dflt;
 }
 
-/* obPropLongApp(key, dflt, appPath): global oberon.prop (CWD, then $OBERON_HOME)
+/* obPropLongApp(key, dflt, appPath): global oberon.props (CWD, then $OBERON_HOME)
  * gives the defaults, then the per-application file appPath (e.g. "OC.props" next to
  * "OC.obc") overrides per key. appPath == NULL -> global only. */
 long obPropLongApp(const char *key, long dflt, const char *appPath) {

@@ -127,7 +127,7 @@ virtuelle** (`obvm`).
 > document : [`docs/FFI.md`](docs/FFI.md)
 >
 > 📦 **Pré-requis, construction, installation dans `OBERON_HOME`, manuel des commandes**
-> (`obc`/`obvm`/`obdis`/`ob2c`/`OC`/`VM`, `OBERON_PATH`, `oberon.prop`) :
+> (`obc`/`obvm`/`obdis`/`ob2c`/`OC`/`VM`, `OBERON_PATH`, `oberon.props`) :
 > [`docs/INSTALL.md`](docs/INSTALL.md) — dont la §0 « Quelle chaîne utiliser ? »
 > (recommandation : binaire livré = `ob2c`/`OC -c` + gcc ; compilateur = `OC.Mod` en Oberon)
 
@@ -250,9 +250,9 @@ Y copier également
   minimum 1024). Le tas croît ensuite automatiquement (×2) autant que nécessaire,
   donc cette valeur n'est qu'un plancher de démarrage rapide. Priorité :
   `OBERON_HEAP` > fichier **par application** `X.props` (à côté de `X.obc`, ou
-  `<exe>.props` à côté d'un exécutable embarqué) > fichier global **`oberon.prop`**
+  `<exe>.props` à côté d'un exécutable embarqué) > fichier global **`oberon.props`**
   (clé `heap=...`, répertoire courant puis `$OBERON_HOME`) > défaut 8192.
-  Ex. `oberon.prop` : `# config\nheap=64M` ; ex. `OC.props` à côté de `OC.obc` :
+  Ex. `oberon.props` : `# config\nheap=64M` ; ex. `OC.props` à côté de `OC.obc` :
   `heap=256M` (ne s'applique qu'à OC). Test : `examples/HeapProp.Mod` affiche
   `SYSTEM.HEAPCAP()`. Le tas de VM.Mod (VM écrite en Oberon)
   est un tableau fixe compilé dans VM.Mod : `HEAPSIZE` = 1 048 576 cellules (8 Mo).

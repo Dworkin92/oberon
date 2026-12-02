@@ -213,3 +213,11 @@
   - builtin append-only **`SYSTEM.HEAPCAP(): LONGINT` = id 100** dans les 3 strates (parser.c, rt.c, VM.Mod `HEAPSIZE`, OC.Mod) — rend le tas observable.
   - test `examples/HeapProp.Mod` + 4 cas dans run_tests.sh (props app, env, défaut, natif ob2c+gcc).
   - Note : le tas de **VM.Mod** reste `HEAPSIZE` compile-time (1M) — l'extension à la demande via props/env reste à l'étude (02/12, TODO.md).
+
+- **01/12 (soir, 4) — cohérence des extensions de fichiers de propriétés** : renommage
+  `oberon.prop` → **`oberon.props`** (module.c/h, rt.c, README, INSTALL, REPRISE, TODO).
+  Désormais cohérent : global = **`oberon.props`**, par application = **`<app>.props`**
+  (à côté du `<app>.obc`, ou `<exe>.props` à côté de l'exe embarqué). L'ancien nom
+  `oberon.prop` n'est plus lu. Précédence inchangée : `OBERON_HEAP` > `<app>.props` >
+  `oberon.props` (CWD puis `$OBERON_HOME`) > défaut 8192. Vérifié : global 262144,
+  app 65536 gagne, ancien `.prop` ignoré.

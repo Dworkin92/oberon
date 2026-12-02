@@ -37,9 +37,9 @@ typedef struct LoadedModule {
 void writeModule(Module *m, FILE *f);
 LoadedModule *loadModuleFile(const char *path);
 LoadedModule *loadModuleMem(const unsigned char *data, size_t len); /* same, from memory (embedded .obc) */
-long obPropLong(const char *key, long dflt); /* oberon.prop (CWD, then $OBERON_HOME/oberon.prop), key=value, K/M/G suffixes */
+long obPropLong(const char *key, long dflt); /* oberon.props (CWD, then $OBERON_HOME/oberon.props), key=value, K/M/G suffixes */
 long obPropFileLong(const char *path, const char *key, long dflt, int *found); /* one properties file */
-long obPropLongApp(const char *key, long dflt, const char *appPath); /* global oberon.prop + per-app file override */
+long obPropLongApp(const char *key, long dflt, const char *appPath); /* global oberon.props + per-app file override */
 void obAppPropsPath(char *buf, int cap, const char *obcPath); /* obcPath!=NULL: <dir>/<name>.props ; NULL: <exedir>/<exebase>.props */
 long obParseSize(const char *s); /* number with optional K/M/G suffix */
 /* Search a compiled module `name` starting from dir `dir`:

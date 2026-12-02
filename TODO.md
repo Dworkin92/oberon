@@ -78,7 +78,7 @@
 - [x] `&`/`OR` **court-circuitants** ✅ (29/11, ext : JZ/JNZ + branche constante, sémantique Wirth-2)
 - [x] Benchmarks officiels VM.Mod natif vs obvm dans le README (Bench 20M : obvm C 2642 ms ; VM.Mod natif 141124 ms → 93078 ms après fusion de peephole au chargement, 29/11))
 - [ ] Documentation : porter `docs/LANGAGE.md` à jour à chaque extension
-- [ ] **Tas invité de VM.Mod extensible à la demande (à étudier 02/12)** : revenir à un tas raisonnable et pouvoir le monter par argument ligne de commande / variable d'env / clé `oberon.prop` (comme `OBERON_HEAP` pour la VM C). Piste : `NEW(p, n)` à longueur runtime (open array) + croissance par doublement avec copie dans VM.Mod, ou tas `NEW(heap)` borné par une constante lue au démarrage. Contexte : OC.obc a besoin de ~21,5M cellules (Bench2) à 38,5M (auto-compilation) — un tas statique de 64M a été testé le 01/12 puis retiré (trop gourmand en commit).
+- [ ] **Tas invité de VM.Mod extensible à la demande (à étudier 02/12)** : revenir à un tas raisonnable et pouvoir le monter par argument ligne de commande / variable d'env / clé `oberon.props` (comme `OBERON_HEAP` pour la VM C). Piste : `NEW(p, n)` à longueur runtime (open array) + croissance par doublement avec copie dans VM.Mod, ou tas `NEW(heap)` borné par une constante lue au démarrage. Contexte : OC.obc a besoin de ~21,5M cellules (Bench2) à 38,5M (auto-compilation) — un tas statique de 64M a été testé le 01/12 puis retiré (trop gourmand en commit).
 
 ## 📌 Ordre conseillé
 

@@ -97,7 +97,7 @@ $OBERON_HOME/
   lib/      liboberon.dll  liboberon.dll.a        <- runtime partagé (tous les helpers C)
             [sqlite3.dll]  MathLib.obc Strings.obc Sqlite.obc ... (+ les .Mod sources)
   include/  *.h  (headers publics pour compiler le C généré)
-  oberon.prop   (optionnel — voir §5)
+  oberon.props   (optionnel — voir §5)
 ```
 
 **Copie manuelle** :
@@ -231,10 +231,10 @@ gcc -O2 -std=gnu11 -w -I%OBERON_HOME%\include -o MonProg.exe MonProg.c -L%OBERON
 
 ---
 
-## 5. Fichier de propriétés `oberon.prop`
+## 5. Fichier de propriétés `oberon.props`
 
 Fichier texte `key=value` lu au démarrage dans le répertoire courant, puis dans
-`$OBERON_HOME/oberon.prop` (`#` = commentaire) :
+`$OBERON_HOME/oberon.props` (`#` = commentaire) :
 
 ```properties
 # taille du tas de la VM, en cellules de 8 octets (défaut 8192 = 64 Ko, min 1024)
@@ -243,12 +243,12 @@ heap = 1M
 ```
 
 ```bash
-OBERON_HEAP=64M obvm GrosProg.obc    # prioritaire sur oberon.prop
+OBERON_HEAP=64M obvm GrosProg.obc    # prioritaire sur oberon.props
 ```
 
 ### 5.1 Fichier de propriétés **par application** (`X.props`)
 
-En plus du `oberon.prop` global, chaque application peut avoir son propre fichier
+En plus du `oberon.props` global, chaque application peut avoir son propre fichier
 à côté de son `.obc` : `GrosProg.obc` → **`GrosProg.props`** dans le même répertoire
 (pour un exécutable embarqué `prog.exe` : `prog.props` à côté de l'exe).
 Même format `key=value` ; le fichier application **écrase clé par clé** le global.
@@ -259,7 +259,7 @@ heap = 256M
 ```
 
 Ordre de priorité final : `OBERON_HEAP` (env) > `X.props` (application) >
-`oberon.prop` (global : CWD puis `$OBERON_HOME`) > défaut. Test :
+`oberon.props` (global : CWD puis `$OBERON_HOME`) > défaut. Test :
 `examples/HeapProp.Mod` affiche la capacité du tas via `SYSTEM.HEAPCAP()`.
 
 Laisser le tas petit par défaut garde la VM rapide ; ne l'augmenter que pour les

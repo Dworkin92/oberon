@@ -438,7 +438,7 @@ static VM *vmInit(void) {
   VM *vm = calloc(1, sizeof(VM));
   /* initial heap (floor only — the heap grows dynamically x2 beyond it):
      default 8192 cells (64 KB); configurable via key "heap" in the global
-     oberon.prop (CWD, then $OBERON_HOME/oberon.prop), overridden per-key by the
+     oberon.props (CWD, then $OBERON_HOME/oberon.props), overridden per-key by the
      application file (X.props next to X.obc), and by the OBERON_HEAP env var
      (cells, K/M/G suffixes ok) which wins over everything */
   long heap0 = obPropLongApp("heap", 8192, gAppProps[0] ? gAppProps : NULL);
