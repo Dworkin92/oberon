@@ -221,3 +221,15 @@
   `oberon.prop` n'est plus lu. Précédence inchangée : `OBERON_HEAP` > `<app>.props` >
   `oberon.props` (CWD puis `$OBERON_HOME`) > défaut 8192. Vérifié : global 262144,
   app 65536 gagne, ancien `.prop` ignoré.
+
+## 02/12/2026
+
+- **Étape 1 du tas VM.Mod extensible — `ARRAY OF T` autorisé dans les déclarations de type (ext)**,
+  dans parser.c (stage-0) et OC.Mod (parité byte-identique vérifiée, point fixe OK) :
+  - `TYPE A = ARRAY OF T;` accepté (parseTypeDecl positionne `allowOpenArray`) ; `POINTER TO ARRAY OF T`
+    et `POINTER TO A` (A open) acceptés comme base de pointeur.
+  - Rejets conservés : `VAR x: A` (open array) et champ record open array → erreur explicite
+    (« open array type only allowed as formal parameter or pointer base (NEW(p,n)) »).
+  - Sérialisation .obc déjà OK (sentinelle 0xFFFFFFFF pour isOpen, module.c).
+  - Test manuel `OpenArr.Mod` (TYPE OA = ARRAY OF INTEGER; P = POINTER TO OA) compile+run OK ;
+  - NEW(p, n) = étape 2 (pas encore fait : NEW(p) sur pointeur open toujours refusé).

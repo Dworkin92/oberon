@@ -590,6 +590,7 @@ static Type *parseType(void) {
       } while (accept(S_COMMA));
       expect(S_COLON);
       Type *ft = parseType();
+      if (ft->kind == TK_ARRAY && ft->isOpen) obError(line, "open array not allowed as record field");
       accept(S_SEMI); /* trailing ';' before END is optional */
       for (int i = 0; i < nn; i++) {
         Field *fl = calloc(1, sizeof(Field));
@@ -606,9 +607,12 @@ static Type *parseType(void) {
   if (sym == S_POINTER) {
     nextSym();
     expect(S_TO);
-    if (sym == S_ARRAY) { /* POINTER TO ARRAY n OF T (fixed dims only; open arrays rejected at NEW) */
+    if (sym == S_ARRAY) { /* POINTER TO ARRAY n OF T, or ARRAY OF T (open, ext: for NEW(p,n)) */
+      int savedAllow = allowOpenArray;
+      allowOpenArray = 1;
       Type *to = parseType();
-      if (to->kind != TK_ARRAY || to->isOpen) obError(line, "pointer base must be a fixed array or record");
+      allowOpenArray = savedAllow;
+      if (to->kind != TK_ARRAY) obError(line, "pointer base must be an array");
       return mkPointerType(to);
     }
     char n[64];
@@ -627,7 +631,7 @@ static Type *parseType(void) {
     }
     if (o && o->cls == CL_MODULE) obError(line, "module-qualified pointer not supported here");
     if (to->kind != TK_RECORD && to->kind != TK_ARRAY) obError(line, "pointer base must be a record or array");
-    if (to->kind == TK_ARRAY && to->isOpen) obError(line, "pointer to open array not allowed");
+    /* open array base allowed (ext): POINTER TO A with TYPE A = ARRAY OF T */
     return mkPointerType(to);
   }
   if (sym == S_PROCEDURE) { /* procedural type: PROCEDURE (FPSection; ...) [: T] (ext) */
@@ -708,6 +712,7 @@ static void parseTypeDecl(void) {
         do { strcpy(fnames[nn++], name); nextSym(); } while (accept(S_COMMA));
         expect(S_COLON);
         Type *ft = parseType();
+        if (ft->kind == TK_ARRAY && ft->isOpen) obError(line, "open array not allowed as record field");
         accept(S_SEMI);
         for (int i = 0; i < nn; i++) {
           Field *fl = calloc(1, sizeof(Field));
@@ -719,7 +724,10 @@ static void parseTypeDecl(void) {
       completeRecord(t, base, fields, nf);
       strcpy(t->name, n);
     } else {
+      int savedAllow = allowOpenArray;
+      allowOpenArray = 1; /* ext: TYPE A = ARRAY OF T (open array) allowed in type declarations */
       t = parseType();
+      allowOpenArray = savedAllow;
       strcpy(t->name, n);
       Obj *o = newObj(n, CL_TYPE);
       o->type = t;
@@ -742,6 +750,8 @@ static void parseVarDecl(int isGlobal) {
     int exported = accept(S_STAR);
     expect(S_COLON);
     Type *t = parseType();
+    if (t->kind == TK_ARRAY && t->isOpen)
+      obError(line, "open array type only allowed as formal parameter or pointer base (NEW(p,n))");
     expect(S_SEMI);
     for (int i = 0; i < nn; i++) {
       Obj *o = newObj(names[i], CL_VAR);

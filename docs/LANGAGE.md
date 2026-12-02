@@ -45,6 +45,12 @@ chaîne est accepté comme `ARRAY OF CHAR` (paramètre valeur). Exemple :
 `examples/OpenArr.Mod`, et `MathLib.SumArr*(a: ARRAY OF INTEGER)` appelé depuis
 un autre module (`UseMath.Mod`).
 
+**Open arrays nommés (ext, 02/12)** : `ARRAY OF T` est aussi accepté dans une
+déclaration de type, pour servir de base à un pointeur : `TYPE A = ARRAY OF INTEGER;`
+`TYPE P = POINTER TO A;` (ou directement `POINTER TO ARRAY OF T`). Utilisé avec
+`NEW(p, n)` (étape 2) pour allouer un tableau de longueur choisie à l'exécution.
+Interdit comme variable (`VAR x: A`) ou champ de record — message d'erreur explicite.
+
 - `*` après un identifiant = identifiant **exporté** (visible des modules qui importent).
 - Le corps `BEGIN ... END M.` est exécuté au chargement du module (proc 0 du bytecode).
 - **Procédures fonction (ext)** : `PROCEDURE F(x: INTEGER): INTEGER; ... RETURN expr END F;`

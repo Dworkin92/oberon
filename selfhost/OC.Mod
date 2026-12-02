@@ -1173,6 +1173,7 @@ BEGIN
       UNTIL ~Accept(S_COMMA);
       Expect(S_COLON);
       t := ParseType();
+      IF (t.kind = TK_ARRAY) & t.isOpen THEN Err("open array not allowed as record field") END;
       dummyB := Accept(S_SEMI);
       i := 0;
       WHILE i < nn DO
@@ -1193,8 +1194,12 @@ BEGIN
     OCS.Next;
     Expect(S_TO);
     IF OCS.sym = S_ARRAY THEN
+      (* POINTER TO ARRAY n OF T, or ARRAY OF T (open, ext: for NEW(p,n)) *)
+      savedAllow := allowOpenArray;
+      allowOpenArray := TRUE;
       to := ParseType();
-      IF (to.kind # TK_ARRAY) OR to.isOpen THEN Err("pointer base must be a fixed array or record") END;
+      allowOpenArray := savedAllow;
+      IF to.kind # TK_ARRAY THEN Err("pointer base must be an array") END;
       RETURN MkPointerType(to)
     END;
     ReadIdent(n);
@@ -1210,7 +1215,7 @@ BEGIN
     END;
     IF (o # NIL) & (o.cls = CL_MODULE) THEN Err("module-qualified pointer not supported here") END;
     IF (to.kind # TK_RECORD) & (to.kind # TK_ARRAY) THEN Err("pointer base must be a record or array") END;
-    IF (to.kind = TK_ARRAY) & to.isOpen THEN Err("pointer to open array not allowed") END;
+    (* open array base allowed (ext): POINTER TO A with TYPE A = ARRAY OF T *)
     RETURN MkPointerType(to)
   END;
   IF OCS.sym = S_PROCEDURE THEN
@@ -1270,7 +1275,7 @@ END ParseConstDecl;
 PROCEDURE ParseTypeDecl();
 VAR n: ARRAY 64 OF CHAR; exported: BOOLEAN; existing, o: Obj; t, base, ft: Type;
     fnames: ARRAY 16 OF StrRef; fields, fl, tail: Field; nf, nn, i: INTEGER;
-    idx: INTEGER;
+    idx: INTEGER; savedAllow: BOOLEAN;
 BEGIN
   WHILE OCS.sym = S_IDENT DO
     CopyStr(OCS.name, n); OCS.Next;
@@ -1297,6 +1302,7 @@ BEGIN
         UNTIL ~Accept(S_COMMA);
         Expect(S_COLON);
         ft := ParseType();
+        IF (ft.kind = TK_ARRAY) & ft.isOpen THEN Err("open array not allowed as record field") END;
         dummyB := Accept(S_SEMI);
         i := 0;
         WHILE i < nn DO
@@ -1310,7 +1316,10 @@ BEGIN
       CompleteRecord(t, base, fields, nf);
       CopyStr(n, t.name)
     ELSE
+      savedAllow := allowOpenArray;
+      allowOpenArray := TRUE;  (* ext: TYPE A = ARRAY OF T (open array) allowed in type declarations *)
       t := ParseType();
+      allowOpenArray := savedAllow;
       CopyStr(n, t.name);
       o := NewObj(n, CL_TYPE);
       o.typ := t;
@@ -1336,6 +1345,9 @@ BEGIN
     exported := Accept(S_STAR);
     Expect(S_COLON);
     t := ParseType();
+    IF (t.kind = TK_ARRAY) & t.isOpen THEN
+      Err("open array type only allowed as formal parameter or pointer base (NEW(p,n))")
+    END;
     Expect(S_SEMI);
     i := 0;
     WHILE i < nn DO

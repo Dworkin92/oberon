@@ -109,9 +109,9 @@ Oui : mais pourquoi donc s'évertuer à rescuciter ce langage vieux de 30a ? Plu
 
 ## Description
 
-Vous trouverez dans ce dépôt un **compilateur Oberon-07**  écrit en C, qui traduit les modules
-`.Mod` en **bytecode binaire** (`.obc`), exécuté par sa propre **machine
-virtuelle** (`obvm`).
+Vous trouverez dans ce dépôt un **compilateur Oberon-07** écrit en C avec quelques
+augmentations, qui traduit les modules`.Mod` en **bytecode binaire** (`.obc`), 
+exécuté par sa propre **machine virtuelle** (`obvm`).
 
 > 📖 **Référence du langage** (grammaire EBNF, types, statements, modules
 > `Out`/`In`/`Files`/`SYSTEM`, extensions, limitations) : [`docs/LANGAGE.md`](docs/LANGAGE.md)
@@ -162,9 +162,10 @@ virtuelle** (`obvm`).
      VM.Mod                 la VM écrite en Oberon (étape 4), compilée par bootstrap/obc
 ```
 
-Actuellement le bootstrap, tout comme le module de compilation, produisent le même bytecode obc
-à l'octet prêt. Nous sommes maintenant dans un état stabilisé  dans lequel nous pouvons ne plus
-avoir à répercuter les modifications apportées à OC.Mod dans le bootstrap 
+Actuellement, aussi bien le bootstrap que le module de compilationi auto-hébergé, produisent
+le même bytecode obc à l'octet prêt. Nous sommes maintenant dans un état stabilisé  dans
+lequel nous pouvons ne plus avoir à répercuter les modifications apportées à OC.Mod dans
+le bootstrap 
 
 ## VM auto-hébergée (`selfhost/VM.Mod`)
 
@@ -203,9 +204,10 @@ bootstrap/examples/Hello.Mod ──[obc]──> Hello.obc ──[obvm]──> ex
 `ob2c` déroule chaque procédure du `.obc` en **C linéaire** (pile explicite,
 `goto L<n>` pour les sauts) ; le `main` généré charge le `.obc` via le runtime
 partagé (`rt.c`, parseur mémoire `loadModuleMem`) puis appelle directement la
-procédure corps du module — plus de boucle d'interprétation. La suite de tests
-valide les deux chemins (`PASS` = VM, `PASS-C` = natif gcc, `PASS-EMBED` = natif
-avec `.obc` embarqué tournant sans fichier) : **voir `tests/run_tests.sh>**.
+procédure corps du module — il n'y a plus de boucle d'interprétation des bytecode.
+La suite de tests valide les deux chemins (`PASS` = VM, `PASS-C` = natif gcc,
+`PASS-EMBED` = natif avec `.obc` embarqué tournant sans fichier) :
+**voir `tests/run_tests.sh>**.
 
 Benchmark `bootstrap/examples/Bench.Mod` (boucle arithmétique 20M itérations, `SYSTEM.TICKS`) :
 
