@@ -139,7 +139,7 @@ superinstruction `OP_JUMPTABLE` pour les `CASE` denses.
 
 ## Prochaine étape — ✅ **groupe C terminé le 29/11 : OC.Mod émet du C, point fixe natif atteint**
 
-`obvm OC.obc X.Mod -c [-e|--embed] -o X.c` → `gcc -O2 -Isrc X.c src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm`.
+`obvm OC.obc X.Mod -c [-e|--embed] -o X.c` → `gcc -O2 -I../build/include X.c -L../build/lib -loberon -lm -lws2_32` (depuis `bootstrap/` ; tout le runtime, y compris ffi_glue.c, est dans `liboberon`).
 **Point fixe C vérifié** : `obvm OC.obc OC.Mod -c -o OC.c` → gcc → `oc2.exe` → `oc2.exe OC.obc OC.Mod -c -o OC.c` → `cmp` identique ; oc2 recompile Primes byte-identique. Phase `PASS-OCC` dans run_tests.sh (31 exemples). `--embed` OC fonctionne (exe autonome sans .obc).
 Reste optionnel : superinstructions côté VM.Mod. ✅ **01/12 : `SYSTEM.ADR/GET/PUT/VAL` faits** (builtins 96–98 + cas spécial parser VAL, marker `Type.anyType`, test `SysAdr.Mod`, docs FFI.md §3.6). ✅ **05/12 : module builtin `Net` TCP/UDP (ids 104–114, `net_glue.c`) + `lib/Xdr.Mod` (XDR RFC 4506 pur Oberon) + `examples/NetDemo.Mod` (loopback déterministe) — 386/386 sous Windows, WSL2 en cours de validation**. Prochaine grosse étape : GUI dans le dépôt séparé `oberon-gui` (SDL2 + Nuklear, `lib/Gui.Mod` pur Oberon via FFI) ; puis protocoles wire SGBDR purs Oberon sur `Net` (`lib/Pg.Mod`, `lib/MariaDB.Mod`, voir TODO.md).
 

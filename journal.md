@@ -326,3 +326,11 @@
 - Mis à jour : Makefile (cibles `$(BIN)/OC`, `$(BIN)/VM`, `$(GEN)/OC.c`, `$(GEN)/VM.c`), build.cmd, `bootstrap/tests/run_tests.sh` (phases renommées **PASS-OCN** / **PASS-VME**, artefacts `.ocn.*` / `.vme.*`), README.md, docs/INSTALL.md, docs/REPRISE.md, docs/AUTOHEBERGEMENT.md, TODO.md.
 - Les entrées d'historique de ce journal conservent les anciens noms (obcc/obcvm) : ils y sont datés.
 - Tests : run complet Windows + WSL2 après renommage (résultat dans l'entrée suivante / REPRISE.md).
+
+## 05/12/2026 — doc : le runtime C (rt.c, ffi_glue.c, proc_glue.c, net_glue.c, …) est DANS liboberon.dll/.so
+
+Clarification suite relecture du README : depuis la réorganisation `build/`, tous les modules
+de glue sont dans `HELPERS` du Makefile → compilés dans `liboberon.dll`/`.so`. Un exécutable natif
+se link donc simplement avec `gcc -O2 -I$OBERON_HOME/include x.c -L$OBERON_HOME/lib -loberon -lm`
+(+ `-lws2_32` Windows / `-ldl` Linux) — plus besoin d'ajouter `src/ffi_glue.c` à la ligne gcc.
+Lignes périmées corrigées : README.md (×3), docs/REPRISE.md, docs/FFI.md (en-tête).

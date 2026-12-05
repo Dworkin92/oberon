@@ -1,7 +1,9 @@
 # FFI — Foreign Function Interface (accès aux librairies C depuis Oberon)
 
-> État au 29/11/2026. Implémentation : `bootstrap/src/ffi_glue.c` (linkée dans `obvm.exe`
-> et tous les binaires natifs `ob2c`/`OC -c`). Builtins `SYSTEM` ids **80–91** + **92–95**.
+> État au 29/11/2026, revu le 05/12. Implémentation : `bootstrap/src/ffi_glue.c`, compilée
+> dans **`liboberon.dll`/`.so`** (Makefile `HELPERS`) — donc présente dans `obc/obvm/obdis/ob2c/OC/VM`
+> et dans tout exécutable natif linké avec `-loberon` (aucun `.c` de glue à rajouter à la ligne gcc).
+> Builtins `SYSTEM` ids **80–91** + **92–95**.
 > Binding exemple complet : `lib/Sqlite.Mod` (SQLite **100 % Oberon**, testé par `examples/SqlDemo.Mod`).
 
 ## 1. Principe
