@@ -334,3 +334,11 @@ de glue sont dans `HELPERS` du Makefile → compilés dans `liboberon.dll`/`.so`
 se link donc simplement avec `gcc -O2 -I$OBERON_HOME/include x.c -L$OBERON_HOME/lib -loberon -lm`
 (+ `-lws2_32` Windows / `-ldl` Linux) — plus besoin d'ajouter `src/ffi_glue.c` à la ligne gcc.
 Lignes périmées corrigées : README.md (×3), docs/REPRISE.md, docs/FFI.md (en-tête).
+
+## 05/12/2026 — décision : SET reste 0..31 (32 éléments, conforme au rapport Oberon-07)
+
+Un SET = un masque de 32 bits (bit i = élément i présent) — pas un entier 31 bits.
+Union/diff/intersection/IN = une seule opération bit-à-bit (vm.c `& 0xFFFFFFFFLL`,
+range check 0..31 ; idem VM.Mod). Pour plus de 32 éléments plus tard : `lib/BigSet.Mod`
+(bitset sur ARRAY OF LONGINT) + bibliothèque de structures (listes, piles, files,
+hash map) en pur Oberon — ajouté au TODO.md.

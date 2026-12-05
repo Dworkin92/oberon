@@ -74,6 +74,7 @@
 
 ## 🧹 Polish / plus tard
 
+- [ ] **Bibliothèque de structures de données en pur Oberon** (`lib/`, d'après les bouquins d'algorithmique de Wirth) : listes chaînées (`lib/Lists.Mod`), doublement chaînées (`lib/DLists.Mod`), pile (`lib/Stack.Mod`), file FIFO (`lib/Queue.Mod`), dictionnaire / hash map (`lib/HashMap.Mod`), et **ensembles au-delà de 32 éléments** (`lib/BigSet.Mod`, bitset sur `ARRAY OF LONGINT` — le `SET` 0..31 du rapport reste tel quel). Modules testables unitairement via `examples/` + `tests/expected/`.
 - [ ] Monter les tailles heap de `VM.Mod` (CONST) pour les grosses compilations
 - [ ] GC ou free-list propre (aujourd'hui `NEW` n'est jamais libéré)
 - [x] `WITH`, `DISPOSE` prédéfinis ✅ ; `MIN`/`MAX` prédéfinis ✅ (29/11, OP_IMIN..OP_FMAX = 90..95)
