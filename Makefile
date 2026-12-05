@@ -2,10 +2,10 @@
 # Windows without make: use build.cmd (same steps, cmd.exe).
 #
 # Produces the install tree in build/:
-#   build/bin/    obc obvm obdis ob2c  (C bootstrap)  +  obcc obcvm  (Oberon-written, native, embedded)
+#   build/bin/    obc obvm obdis ob2c  (C bootstrap)  +  OC VM  (Oberon-written, native, embedded)
 #   build/lib/    liboberon.so|dll (+ import lib) + library modules (*.Mod + *.obc) + OCS.obc
 #   build/include/ public headers for gcc-compiling generated C
-#   build/gen/    generated C of obcc/obcvm
+#   build/gen/    generated C of OC/VM
 #   build/obj/    intermediate .o of liboberon
 #
 # On Linux the exes find liboberon.so via rpath ($ORIGIN/../lib); on Windows
@@ -43,7 +43,7 @@ else
 endif
 
 TOOLS = $(BIN)/obc$(EXE) $(BIN)/obvm$(EXE) $(BIN)/obdis$(EXE) $(BIN)/ob2c$(EXE)
-SELFHOST = $(BIN)/obcc$(EXE) $(BIN)/obcvm$(EXE)
+SELFHOST = $(BIN)/OC$(EXE) $(BIN)/VM$(EXE)
 
 all: $(TOOLS) $(SELFHOST) install-lib install-selfhost
 
@@ -71,22 +71,22 @@ $(BIN)/obdis$(EXE): $(SRC)/obdis.c $(SHARED) | $(BIN)
 $(BIN)/ob2c$(EXE): $(SRC)/ob2c.c $(SHARED) | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $(SRC)/ob2c.c $(LIBLINK) -lm
 
-# ---- obcc: the Oberon-written compiler (selfhost/OC.Mod) as a native embedded exe ----
+# ---- OC: the Oberon-written compiler (selfhost/OC.Mod) as a native embedded exe ----
 # chain: obc compiles OCS.Mod+OC.Mod -> obvm runs OC.obc to emit OC.Mod as C (--embed:
 # OC.obc is embedded in the C, OCS.obc stays a runtime import in build/lib) -> gcc
-$(BIN)/obcc$(EXE): $(BIN)/obvm$(EXE) selfhost/OCS.Mod selfhost/OC.Mod install-headers | $(GEN)
+$(BIN)/OC$(EXE): $(BIN)/obvm$(EXE) selfhost/OCS.Mod selfhost/OC.Mod install-headers | $(GEN)
 	$(BIN)/obc$(EXE) selfhost/OCS.Mod
 	$(BIN)/obc$(EXE) selfhost/OC.Mod
-	$(BIN)/obvm$(EXE) selfhost/OC.obc selfhost/OC.Mod -c --embed -o $(GEN)/obcc.c
-	$(CC) -O2 -std=gnu11 -w -I$(INC) -o $@ $(GEN)/obcc.c $(LIBLINK) -lm
+	$(BIN)/obvm$(EXE) selfhost/OC.obc selfhost/OC.Mod -c --embed -o $(GEN)/OC.c
+	$(CC) -O2 -std=gnu11 -w -I$(INC) -o $@ $(GEN)/OC.c $(LIBLINK) -lm
 	cp selfhost/OCS.obc $(LIB)/
 
-# ---- obcvm: the Oberon-written VM (selfhost/VM.Mod) as a native embedded exe ----
+# ---- VM: the Oberon-written VM (selfhost/VM.Mod) as a native embedded exe ----
 # chain: obc compiles VM.Mod -> ob2c --embed emits VM.obc as C -> gcc
-$(BIN)/obcvm$(EXE): $(BIN)/ob2c$(EXE) selfhost/VM.Mod install-headers | $(GEN)
+$(BIN)/VM$(EXE): $(BIN)/ob2c$(EXE) selfhost/VM.Mod install-headers | $(GEN)
 	$(BIN)/obc$(EXE) selfhost/VM.Mod
-	$(BIN)/ob2c$(EXE) selfhost/VM.obc --embed -o $(GEN)/obcvm.c
-	$(CC) -O2 -std=gnu11 -w -I$(INC) -o $@ $(GEN)/obcvm.c $(LIBLINK) -lm
+	$(BIN)/ob2c$(EXE) selfhost/VM.obc --embed -o $(GEN)/VM.c
+	$(CC) -O2 -std=gnu11 -w -I$(INC) -o $@ $(GEN)/VM.c $(LIBLINK) -lm
 
 # ---- library modules -> build/lib (sources + precompiled .obc) ----
 install-lib: $(BIN)/obc$(EXE) install-headers

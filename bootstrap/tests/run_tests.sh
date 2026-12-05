@@ -208,36 +208,36 @@ run_vmntest() {
   fi
 }
 
-# obcc phase: the native embedded Oberon compiler (build/bin/obcc) must emit the same .obc as stage-0
-HAVE_OBCC=$([ -f "$BIN/obcc$EXE" ] && echo 1 || echo 0)
-run_obcctest() {
+# OC.exe phase: the native embedded Oberon compiler (build/bin/OC) must emit the same .obc as stage-0
+HAVE_OCN=$([ -f "$BIN/OC$EXE" ] && echo 1 || echo 0)
+run_ocntest() {
   local name=$1
-  if [ "$HAVE_OBCC" != 1 ]; then return; fi
-  if ! "$BIN/obcc$EXE" "examples/$name.Mod" -o "tests/out/$name.obcc.obc" 2> "tests/out/$name.obcc.log"; then
-    echo "FAIL-OBCC $name (obcc compile)"; head -3 "tests/out/$name.obcc.log"; fail=$((fail+1)); return
+  if [ "$HAVE_OCN" != 1 ]; then return; fi
+  if ! "$BIN/OC$EXE" "examples/$name.Mod" -o "tests/out/$name.ocn.obc" 2> "tests/out/$name.ocn.log"; then
+    echo "FAIL-OCN $name (OC.exe compile)"; head -3 "tests/out/$name.ocn.log"; fail=$((fail+1)); return
   fi
-  if cmp -s "examples/$name.obc" "tests/out/$name.obcc.obc"; then
-    echo "PASS-OBCC $name"; pass=$((pass+1))
+  if cmp -s "examples/$name.obc" "tests/out/$name.ocn.obc"; then
+    echo "PASS-OCN $name"; pass=$((pass+1))
   else
-    echo "FAIL-OBCC $name (.obc differs from stage-0)"; fail=$((fail+1))
+    echo "FAIL-OCN $name (.obc differs from stage-0)"; fail=$((fail+1))
   fi
 }
 
-# obcvm phase: run the example on the native embedded Oberon VM (build/bin/obcvm)
-HAVE_OBCVM=$([ -f "$BIN/obcvm$EXE" ] && echo 1 || echo 0)
-run_obcvmtest() {
+# VM.exe phase: run the example on the native embedded Oberon VM (build/bin/VM)
+HAVE_VME=$([ -f "$BIN/VM$EXE" ] && echo 1 || echo 0)
+run_vmetest() {
   local name=$1; local input=$2; shift 2
-  if [ "$HAVE_OBCVM" != 1 ]; then return; fi
+  if [ "$HAVE_VME" != 1 ]; then return; fi
   if [ -n "$input" ]; then
-    printf '%b' "$input" | "$BIN/obcvm$EXE" "examples/$name.obc" "$@" > "tests/out/$name.obcvm.txt" 2>&1
+    printf '%b' "$input" | "$BIN/VM$EXE" "examples/$name.obc" "$@" > "tests/out/$name.vme.txt" 2>&1
   else
-    "$BIN/obcvm$EXE" "examples/$name.obc" "$@" > "tests/out/$name.obcvm.txt" 2>&1
+    "$BIN/VM$EXE" "examples/$name.obc" "$@" > "tests/out/$name.vme.txt" 2>&1
   fi
-  sed -i 's/\r$//' "tests/out/$name.obcvm.txt"
-  if diff -q "tests/expected/$name.txt" "tests/out/$name.obcvm.txt" > /dev/null; then
-    echo "PASS-OBCVM $name"; pass=$((pass+1))
+  sed -i 's/\r$//' "tests/out/$name.vme.txt"
+  if diff -q "tests/expected/$name.txt" "tests/out/$name.vme.txt" > /dev/null; then
+    echo "PASS-VME $name"; pass=$((pass+1))
   else
-    echo "FAIL-OBCVM $name (output differs)"; diff "tests/expected/$name.txt" "tests/out/$name.obcvm.txt" | head -10
+    echo "FAIL-VME $name (output differs)"; diff "tests/expected/$name.txt" "tests/out/$name.vme.txt" | head -10
     fail=$((fail+1))
   fi
 }
@@ -251,21 +251,21 @@ for m in $TESTS_LIST; do
   run_occtest "$m" ""
   run_vmtest "$m" ""
   run_vmntest "$m" ""
-  run_obcctest "$m"
-  run_obcvmtest "$m" ""
+  run_ocntest "$m"
+  run_vmetest "$m" ""
 done
-run_test Echo '7\n2.5\nOberon\n';        run_ctest Echo '7\n2.5\nOberon\n';   run_embedtest Echo '7\n2.5\nOberon\n'; run_occtest Echo '7\n2.5\nOberon\n'; run_vmtest Echo '7\n2.5\nOberon\n';   run_vmntest Echo '7\n2.5\nOberon\n'; run_obcctest Echo; run_obcvmtest Echo '7\n2.5\nOberon\n'
-run_test Bytes 'AB\000\377';             run_ctest Bytes 'AB\000\377';      run_embedtest Bytes 'AB\000\377';    run_occtest Bytes 'AB\000\377';    run_vmtest Bytes 'AB\000\377';      run_vmntest Bytes 'AB\000\377'; run_obcctest Bytes; run_obcvmtest Bytes 'AB\000\377'
-run_test SysDemo '' alpha 42;            run_ctest SysDemo '' alpha 42;     run_embedtest SysDemo '' alpha 42;   run_occtest SysDemo '' alpha 42;   run_vmtest SysDemo '' alpha 42;     run_vmntest SysDemo '' alpha 42; run_obcctest SysDemo; run_obcvmtest SysDemo '' alpha 42
+run_test Echo '7\n2.5\nOberon\n';        run_ctest Echo '7\n2.5\nOberon\n';   run_embedtest Echo '7\n2.5\nOberon\n'; run_occtest Echo '7\n2.5\nOberon\n'; run_vmtest Echo '7\n2.5\nOberon\n';   run_vmntest Echo '7\n2.5\nOberon\n'; run_ocntest Echo; run_vmetest Echo '7\n2.5\nOberon\n'
+run_test Bytes 'AB\000\377';             run_ctest Bytes 'AB\000\377';      run_embedtest Bytes 'AB\000\377';    run_occtest Bytes 'AB\000\377';    run_vmtest Bytes 'AB\000\377';      run_vmntest Bytes 'AB\000\377'; run_ocntest Bytes; run_vmetest Bytes 'AB\000\377'
+run_test SysDemo '' alpha 42;            run_ctest SysDemo '' alpha 42;     run_embedtest SysDemo '' alpha 42;   run_occtest SysDemo '' alpha 42;   run_vmtest SysDemo '' alpha 42;     run_vmntest SysDemo '' alpha 42; run_ocntest SysDemo; run_vmetest SysDemo '' alpha 42
 # LexDump : test du scanner Oberon selfhost/OCS.Mod (dump des tokens de Hello.Mod)
-run_test LexDump '' examples/Hello.Mod; run_ctest LexDump '' examples/Hello.Mod; run_embedtest LexDump '' examples/Hello.Mod; run_occtest LexDump '' examples/Hello.Mod; run_vmtest LexDump '' examples/Hello.Mod; run_vmntest LexDump '' examples/Hello.Mod; run_obcctest LexDump; run_obcvmtest LexDump '' examples/Hello.Mod
+run_test LexDump '' examples/Hello.Mod; run_ctest LexDump '' examples/Hello.Mod; run_embedtest LexDump '' examples/Hello.Mod; run_occtest LexDump '' examples/Hello.Mod; run_vmtest LexDump '' examples/Hello.Mod; run_vmntest LexDump '' examples/Hello.Mod; run_ocntest LexDump; run_vmetest LexDump '' examples/Hello.Mod
 # SqlDemo passe par lib/Sqlite.Mod : binding PUR Oberon au-dessus du FFI SYSTEM
 # (LOADLIB "sqlite3.dll" -> C:\Local\Tools\sqlite3\sqlite3.dll en repli, SYMBOL, CALLC).
 
 # OC phase: OC.Mod (compilateur écrit en Oberon) doit émettre un .obc identique au stage-0
 for m in examples/*.Mod; do
   n=$(basename "$m" .Mod)
-  if [ -f "examples/$n.obc" ]; then run_octest "$n"; run_obcctest "$n"; fi
+  if [ -f "examples/$n.obc" ]; then run_octest "$n"; run_ocntest "$n"; fi
 done
 
 # ---- per-application properties file: X.props next to X.obc overrides oberon.prop per key;

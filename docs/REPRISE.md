@@ -3,7 +3,7 @@
 > **Règle d'or** : mettre ce fichier à jour à chaque fin de session (état, tests, prochaine étape).
 > Tout l'état du projet vit dans le dépôt ; une nouvelle session repart d'ici.
 
-## État actuel (05/12/2026 — vérifié) : **386/386** (run_tests.sh complet, Windows) ; Net/Xdr ajoutés le 05/12 → 33 exemples dans TESTS_LIST. Build/ à la racine (make / build.cmd), obcc+obcvm, FFI portable, SYSTEM.ADR/GET/PUT/VAL (96–99), sous-processus (101–103), **module builtin `Net` TCP/UDP (104–114, `src/net_glue.c`) + `lib/Xdr.Mod` (XDR pur Oberon)**
+## État actuel (05/12/2026 — vérifié) : **386/386** (run_tests.sh complet, Windows) ; Net/Xdr ajoutés le 05/12 → 33 exemples dans TESTS_LIST. Build/ à la racine (make / build.cmd), OC+VM, FFI portable, SYSTEM.ADR/GET/PUT/VAL (96–99), sous-processus (101–103), **module builtin `Net` TCP/UDP (104–114, `src/net_glue.c`) + `lib/Xdr.Mod` (XDR pur Oberon)**
 
 Chaîne complète **compilateur Oberon-07 → bytecode `.obc` → VM maison**, stage-0 en C,
 plus VM réécrite en Oberon **en threaded code**, et **auto-hébergement atteint** :
@@ -42,7 +42,7 @@ dynamique ×2** au-delà (illimité en pratique). Helpers : `obPropFileLong`/`ob
 au démarrage, croissance ×2+1024 (`GrowHeap`) jusqu'à `MAXHEAP`=64M cellules. Floor lu dans
 VM.Mod lui-même (Oberon pur, `PropLong`/`HeapFloor`) avec la même précédence que la C :
 `OBERON_HEAP` > `<invité>.props` > `oberon.props` (CWD, `$OBERON_HOME`) > 8192, clamp
-[1024, MAXHEAP]. Conséquence : `obcvm OC.obc` marche avec `OC.props` (`heap=64M`) à côté
+[1024, MAXHEAP]. Conséquence : `VM OC.obc` marche avec `OC.props` (`heap=64M`) à côté
 de OC.obc. Chaque NEW remet le bloc à
 zéro (coût en écritures sur les très gros blocs réutilisés). Test props dans
 run_tests.sh (4 cas : app file / env / défaut / natif) + `HeapGrow.Mod` (croissance).
@@ -54,7 +54,7 @@ oberon/
   docs/FFI.md (accès librairies C depuis Oberon : SYSTEM 80–95, exemples, portabilité)
   docs/INSTALL.md (pré-requis, make/build.cmd, install OBERON_HOME/OBERON_PATH, commandes build/bin/*, oberon.props)
   Makefile        build racine (Linux/MSYS2) ; build.cmd = idem Windows (cmd.exe)
-  build/          OBERON_HOME local produit par make/build.cmd : bin/ (obc obvm obdis ob2c obcc obcvm),
+  build/          OBERON_HOME local produit par make/build.cmd : bin/ (obc obvm obdis ob2c OC VM),
                   lib/ (liboberon.dll/.so + modules lib/ et selfhost/ précompilés + [sqlite3.dll]), include/*.h, gen/ obj/
   lib/            bibliothèque : MathLib.Mod, Strings.Mod, Sqlite.Mod, Xdr.Mod (+ .obc recompilés par les tests)
   bootstrap/      stage-0 100 % C, sources seules : src/ (obc obvm obdis ob2c, runtime rt.[ch] + ffi_glue.c + proc_glue.c + net_glue.c),
@@ -67,7 +67,7 @@ oberon/
 ```sh
 # depuis la RACINE du projet :
 make                                # Linux/MSYS2 (Makefile racine) ; sous Windows pur : build.cmd
-                                    # -> build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} + build/lib + build/include
+                                    # -> build/bin/{obc,obvm,obdis,ob2c,OC,VM} + build/lib + build/include
                                     # build/lib/liboberon.dll : penser à ajouter build/lib au PATH (Windows)
 cd bootstrap
 ./tests/run_tests.sh                # 386/386 attendu (05/12) ; « passed: 386  failed: 0 » (lent : arrière-plan)
@@ -75,8 +75,8 @@ cd bootstrap
 ../build/bin/obvm examples/Hello.obc       # exécute sur la VM C
 ../build/bin/obdis examples/Hello.obc      # désassemble
 ../build/bin/obvm ../selfhost/VM.obc examples/Hello.obc   # VM.Mod (Oberon) sur obvm
-../build/bin/obcvm examples/Hello.obc      # VM.Mod compilée natif embarqué (build auto)
-../build/bin/obcc examples/Hello.Mod -o /tmp/H.obc         # compilateur Oberon natif embarqué (point fixe)
+../build/bin/VM examples/Hello.obc      # VM.Mod compilée natif embarqué (build auto)
+../build/bin/OC examples/Hello.Mod -o /tmp/H.obc         # compilateur Oberon natif embarqué (point fixe)
 # natif : ../build/bin/ob2c examples/Hello.obc -o /tmp/H.c && gcc -O2 -I../build/include -o /tmp/h /tmp/H.c \
 #          -L../build/lib -loberon -lm && /tmp/h examples/Hello.obc     (runtime = liboberon)
 # natif autonome (--embed : le .obc est embarqué dans le C, plus besoin du fichier) :
@@ -95,7 +95,7 @@ les entrées de la variable d'environnement (séparateur `;` Windows / `:` POSIX
 
 - **Opcodes append-only** dans `bootstrap/src/ob.h` (derniers = `OP_PROCVAL` 88, `OP_CALLP` 89 ; `OP_DISPOSE` 87 ; `OP_JUMPTABLE` 86). **Piège** : `OP_PROCVAL` = **trois opérandes u32** (12 octets : lmod, proc, steps), pas u8+u32.
 - **Open arrays nommés + NEW(p,n) (ext, 02/12)** : `TYPE A = ARRAY OF T` accepté (parser.c + OC.Mod, `allowOpenArray` dans parseTypeDecl) ; `POINTER TO ARRAY OF T` / `POINTER TO A` OK comme base de pointeur. **Interdit** : `VAR x: A` et champ record open array (erreur explicite). Sérialisation isOpen = sentinelle 0xFFFFFFFF (module.c). **`NEW(p, n)`** : opcode append-only **`OP_NEW_DYN` = 96** (`OP_COUNT` = 97), encodage type-op 5 octets (u8 mod, u32 typeidx), `n` popé de la pile, header objet `[-1, n, n*elemCells]` ; implémenté dans rt.c (`rtNewDyn`, rtDispose lit l'en-tête pour open array), vm.c, obdis, ob2c, parser.c, VM.Mod (`H_OP_NEW_DYN`), OC.Mod (dont émetteur C). Test `examples/NewN.Mod` → 356/356.
-- **VM.Mod (selfhost) — limites et tas (01/12)** : `MAXPROC=256; MAXTYPE=256; MAXSTR=1024` (par module) pour pouvoir charger OC.obc (120 procs/146 types/558 strings) ; **tas invité = tableau statique `HEAPSIZE`=1M cellules** (le tas géant NEW(heap) 64M testé le 01/12 a été retiré — à l'étude 02/12 : tas extensible à la demande via arg/env/oberon.props, voir TODO.md). Conso réelle OC.obc : ~21,5M cellules (Bench2), ~38,5M (auto-compilation) → OC.obc ne tient PAS dans le tas VM.Mod de 1M (heap overflow) : la colonne « obcvm OC.obc » du bench n'est donc pas disponible tant que le tas n'est pas extensible. **Ne PAS allouer le tas via SYSTEM.MALLOC** : un pointeur Oberon est une réf de tas taguée, pas une adresse C (segfault). Bench 4 colonnes sur Bench2 (avec tas 64M temporaire) : obc 80 ms / obcc 233 ms / obvm OC.obc 466 ms / obcvm OC.obc 12,9 s (.obc identique).
+- **VM.Mod (selfhost) — limites et tas (01/12)** : `MAXPROC=256; MAXTYPE=256; MAXSTR=1024` (par module) pour pouvoir charger OC.obc (120 procs/146 types/558 strings) ; **tas invité = tableau statique `HEAPSIZE`=1M cellules** (le tas géant NEW(heap) 64M testé le 01/12 a été retiré — à l'étude 02/12 : tas extensible à la demande via arg/env/oberon.props, voir TODO.md). Conso réelle OC.obc : ~21,5M cellules (Bench2), ~38,5M (auto-compilation) → OC.obc ne tient PAS dans le tas VM.Mod de 1M (heap overflow) : la colonne « VM OC.obc » du bench n'est donc pas disponible tant que le tas n'est pas extensible. **Ne PAS allouer le tas via SYSTEM.MALLOC** : un pointeur Oberon est une réf de tas taguée, pas une adresse C (segfault). Bench 4 colonnes sur Bench2 (avec tas 64M temporaire) : obc 80 ms / OC 233 ms / obvm OC.obc 466 ms / VM OC.obc 12,9 s (.obc identique).
 - Valeur procédurale simple = cellule taguée `TAG_PROC=0x03` : [tag][gid 8 bits][proc 32 bits] (`MK_PROC`/`PROC_GID`/`PROC_IDX`). **Closure** = ref heap nue vers objet `CLOSURE_TAG=0x40000001` : `[tag][gid][proc][nframes][par frame: nlocals, cellules...]` ; matérialisée à `OP_CALLP`, réécrite au `OP_RET` (Frame.extra/cref ; helpers `rtProcVal`/`rtCallP`/`rtLeaveFrame` dans rt.c partagés obvm/ob2c ; idem VM.Mod avec fextra/fcref).
 - `OP_PROCVAL` steps = `0xFFFFFFFF` → valeur simple ; sinon snapshot de `steps` slinks. **Piège lexer** : `lexSave`/`lexRestore` = pushback de **tokens** (hist/pb dans lexer.c), PAS de fseek (pas fiable en mode texte Windows).
 - Threaded code VM.Mod : slot opcode = valeur proc handler (`PROCC(handlers[op])`), opérandes = 1 octet/cellule (**y compris `n` de JUMPTABLE : 4 cellules**). Casts prédéfinis `PROCV`/`PROCC` (identité). Dispatch : `h := PROCV(code[cofs+pc]); INC(pc); h();`.

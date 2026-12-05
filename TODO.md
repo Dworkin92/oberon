@@ -2,7 +2,7 @@
 
 > ⭐ Après un compactage ou une nouvelle session, repartir de [`docs/REPRISE.md`](docs/REPRISE.md).
 
-État au 29/11/2026 (soir) : groupes A/B/C ✅, **build/ à la racine** (Makefile Linux/MSYS2 + build.cmd Windows), **build/bin = obc obvm obdis ob2c + obcc obcvm** (OC.Mod/VM.Mod natifs embarqués), liboberon.dll/.so, FFI portable (#ifdef dlopen/dlsym), MIN/MAX + `&`/`OR` court-circuitants, VM.Mod à 93 s sur Bench (fusion de peephole ×1,52). **332/332 tests** (34 exemples × 8 phases : PASS, PASS-C, PASS-EMBED, PASS-OCC, PASS-VM, PASS-VMN, PASS-OBCC, PASS-OBCVM + PASS-OC). Voir
+État au 29/11/2026 (soir) : groupes A/B/C ✅, **build/ à la racine** (Makefile Linux/MSYS2 + build.cmd Windows), **build/bin = obc obvm obdis ob2c + OC VM** (OC.Mod/VM.Mod natifs embarqués), liboberon.dll/.so, FFI portable (#ifdef dlopen/dlsym), MIN/MAX + `&`/`OR` court-circuitants, VM.Mod à 93 s sur Bench (fusion de peephole ×1,52). **332/332 tests** (34 exemples × 8 phases : PASS, PASS-C, PASS-EMBED, PASS-OCC, PASS-VM, PASS-VMN, PASS-OBCC, PASS-OBCVM + PASS-OC). Voir
 [`docs/REPRISE.md`](docs/REPRISE.md) (point d'entrée) et [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md) (vision).
 
 ## ✅ Fait
@@ -80,7 +80,7 @@
 - [x] `&`/`OR` **court-circuitants** ✅ (29/11, ext : JZ/JNZ + branche constante, sémantique Wirth-2)
 - [x] Benchmarks officiels VM.Mod natif vs obvm dans le README (Bench 20M : obvm C 2642 ms ; VM.Mod natif 141124 ms → 93078 ms après fusion de peephole au chargement, 29/11))
 - [ ] Documentation : porter `docs/LANGAGE.md` à jour à chaque extension
-- [x] **Tas invité de VM.Mod extensible (02/12)** : `NEW(p,n)` (étape 2) + `heap: POINTER TO ARRAY OF LONGINT` alloué par `NEW(heap, floor)` + croissance ×2+1024 jusqu'à `MAXHEAP`=64M (`GrowHeap`). Floor lu dans VM.Mod (Oberon pur) avec la même précédence que la VM C : `OBERON_HEAP` > `<invité>.props` > `oberon.props` (CWD, `$OBERON_HOME`) > 8192. Résultat : `obcvm OC.obc` fonctionne avec `OC.props` (`heap=64M`) → .obc identique. Tests : HeapGrow (croissance 8192→401068, identique C et VM.Mod). Contexte : OC.obc a besoin de ~21,5M–38,5M cellules.
+- [x] **Tas invité de VM.Mod extensible (02/12)** : `NEW(p,n)` (étape 2) + `heap: POINTER TO ARRAY OF LONGINT` alloué par `NEW(heap, floor)` + croissance ×2+1024 jusqu'à `MAXHEAP`=64M (`GrowHeap`). Floor lu dans VM.Mod (Oberon pur) avec la même précédence que la VM C : `OBERON_HEAP` > `<invité>.props` > `oberon.props` (CWD, `$OBERON_HOME`) > 8192. Résultat : `VM OC.obc` fonctionne avec `OC.props` (`heap=64M`) → .obc identique. Tests : HeapGrow (croissance 8192→401068, identique C et VM.Mod). Contexte : OC.obc a besoin de ~21,5M–38,5M cellules.
 
 ## 📌 Ordre conseillé
 
@@ -92,7 +92,7 @@
 ## 📌 ✅ Validation Linux/WSL2 faite le 03/12 — 376/376 sous WSL2 (tests/out nettoyé)
 
 - [x] WSL2 présent, gcc+make OK (`/usr/bin/gcc`, `/usr/bin/make`)
-- [x] Dépôt copié dans `~/oberon` dans WSL, `make` OK → ELF + liboberon.so (fix Makefile : `-fPIC` + `-ldl`, `install-headers` prerequisite de obcc/obcvm)
+- [x] Dépôt copié dans `~/oberon` dans WSL, `make` OK → ELF + liboberon.so (fix Makefile : `-fPIC` + `-ldl`, `install-headers` prerequisite de OC/VM)
 - [x] `run_tests.sh` : **376/376, rc=0** — rendu portable (LD_LIBRARY_PATH, séparateur OBERON_PATH `;`/`:`, filtre `TESTS=`, bug `occ.obc` → `examples/.obc`)
   - [x] `SqlDemo.Mod` : `lib/Sqlite.Mod` essaie `libsqlite3.so.0`/`libsqlite3.so` (présent dans WSL2)
   - [x] `ProcRun.Mod` : variante `sh -c` via GETENV("OS") — sortie identique Win/Linux

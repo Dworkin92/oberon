@@ -145,12 +145,12 @@ exécuté par sa propre **machine virtuelle** (`obvm`).
      INSTALL.md             pré-requis, build, installation OBERON_HOME, manuel des commandes
    Makefile                 build racine (Linux / MSYS2) ; build.cmd = idem pour Windows (cmd.exe)
    build/                   OBERON_HOME local, produit par make / build.cmd :
-     bin/                   obc obvm obdis ob2c (bootstrap C) + obcc obcvm (compilateur/VM
+     bin/                   obc obvm obdis ob2c (bootstrap C) + OC VM (compilateur/VM
                             écrits en Oberon, compilés natif gcc en mode --embed)
      lib/                   liboberon.dll/.so runtime partagé (+ .dll.a) + [sqlite3.dll]
                             + modules lib/ et selfhost/ précompilés (.Mod/.obc)
      include/               headers publics pour compiler le C généré (-Ibuild/include)
-     gen/ obj/              C généré (obcc/obcvm) et .o intermédiaires
+     gen/ obj/              C généré (OC/VM) et .o intermédiaires
    lib/                     bibliothèque de modules réutilisables (MathLib, Strings, Sqlite, Xdr, ...)
    bootstrap/               stage-0 : la chaîne d'outils 100 % C (sources uniquement)
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]
@@ -222,10 +222,10 @@ Benchmark `bootstrap/examples/Bench.Mod` (boucle arithmétique 20M itérations, 
 
 ```sh
 make               # Linux / MSYS2 (Makefile racine) — ou build.cmd sous Windows (cmd.exe)
-# -> build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} + build/lib (liboberon + modules + OCS.obc
+# -> build/bin/{obc,obvm,obdis,ob2c,OC,VM} + build/lib (liboberon + modules + OCS.obc
 #    [+ sqlite3.dll]) + build/include/*.h.  build/ = notre OBERON_HOME local.
 ./bootstrap/tests/run_tests.sh     # depuis bootstrap/ : 322 tests (VM, C natif, embarqué,
-                                   # OC.Mod, VM.Mod, obcc, obcvm)
+                                   # OC.Mod, VM.Mod, OC, VM)
 ```
 
 ## Variables d'environnement (installation)
@@ -261,7 +261,7 @@ Y copier également
   (02/12) : alloué par `NEW(heap, floor)` avec le même floor lu dans les mêmes fichiers
   (`OBERON_HEAP` / `<invité>.props` / `oberon.props`), puis croissance ×2 jusqu'à
   `MAXHEAP` = 64M cellules — ex. `OC.props` (`heap=64M`) à côté de `OC.obc` permet à
-  `obcvm OC.obc …` de compiler de gros modules.
+  `VM OC.obc …` de compiler de gros modules.
 
 FFI : les DLL externes (ex. `sqlite3.dll`) sont chargées **à l'exécution** via
 `SYSTEM.LOADLIB` — aucun link statique. Côté natif, ajouter simplement

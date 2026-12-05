@@ -56,12 +56,12 @@ Produit l'**installation locale** à la racine du projet (notre `OBERON_HOME` de
 ```
 build/
   bin/      obc obvm obdis ob2c            <- bootstrap C (.exe sous Windows)
-            obcc obcvm                     <- compilateur et VM écrits en Oberon,
+            OC VM                     <- compilateur et VM écrits en Oberon,
                                               compilés natif gcc en mode --embed
   lib/      liboberon.dll/.so (+ .dll.a)   <- la librairie partagée (tout le runtime C)
             [sqlite3.dll]  MathLib/Strings/Sqlite .Mod/.obc  + selfhost /*.Mod/.obc (OC, OCS, VM)
   include/  ob.h lexer.h model.h module.h parser.h rt.h vm.h   <- headers publics
-  gen/ obj/ C généré (obcc/obcvm) et .o intermédiaires
+  gen/ obj/ C généré (OC/VM) et .o intermédiaires
 ```
 
 Le `Makefile` racine (Linux/MSYS2) et `build.cmd` (Windows) compilent **une seule fois**
@@ -70,7 +70,7 @@ tous les modules helpers C (`ob`, `lexer`, `model`, `module`, `parser`, `rt`, `v
 puis linkent les 4 outils contre cette librairie (`-Lbuild/lib -loberon`) : un outil ne
 recompile plus que son propre `main`. Les headers sont copiés dans `build/include/`,
 les modules de `lib/` dans `build/lib/` et **pré-compilés en `.obc`** avec `obc`.
-`obcc`/`obcvm` sont obtenus par auto-hébergement : `obc` compile `selfhost/OCS.Mod` +
+`OC`/`VM` sont obtenus par auto-hébergement : `obc` compile `selfhost/OCS.Mod` +
 `selfhost/OC.Mod`, puis `obvm OC.obc OC.Mod -c --embed` émet le compilateur en C
 (embarqué) ; de même `ob2c VM.obc --embed` pour la VM ; gcc finalise.
 
@@ -207,15 +207,15 @@ obvm OC.obc Hello.Mod -c --embed -o Hello_emb.c               # C embarqué auto
 obvm VM.obc Hello.obc         # exécute Hello.obc sur la VM en Oberon
 ```
 
-### `obcc` / `obcvm` — les versions Oberon compilées en natif embarqué (construites par `make`/`build.cmd`)
+### `OC` / `VM` — les versions Oberon compilées en natif embarqué (construites par `make`/`build.cmd`)
 
 Ce sont `OC.Mod` et `VM.Mod` compilés en C (mode `--embed` : leur `.obc` est embarqué
 dans l'exécutable) puis gcc — aucun interprète requis, autonomes :
 
 ```bash
-obcc Hello.Mod -o Hello.obc            # compilateur Oberon natif : .obc byte-identique à obc
-obcc Hello.Mod -c --embed -o Hello.c   # émet du C embarqué, comme OC -c
-obcvm Hello.obc                        # exécute Hello.obc sur la VM écrite en Oberon, en natif
+OC Hello.Mod -o Hello.obc            # compilateur Oberon natif : .obc byte-identique à obc
+OC Hello.Mod -c --embed -o Hello.c   # émet du C embarqué, comme OC -c
+VM Hello.obc                        # exécute Hello.obc sur la VM écrite en Oberon, en natif
 ```
 
 (Le point fixe est vérifié par les phases `PASS-OBCC`/`PASS-OBCVM` de la suite de tests.)

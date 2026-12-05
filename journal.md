@@ -319,3 +319,10 @@
 - Note outils : ne PAS compiler les cibles natives avec le gcc MSYS2 ucrt64 contre
   liboberon.dll winlibs (mix de CRT → segfault) ; utiliser le gcc winlibs 16.2.0 comme
   run_tests.sh (`CC=/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe`).
+
+## 05/12/2026 — renommage cohérent des binaires auto-hébergés : `obcc.exe` → `OC.exe`, `obcvm.exe` → `VM.exe`
+
+- `build/bin/` contient désormais : `obc obvm obdis ob2c` (bootstrap C) + **`OC.exe`** (OC.Mod transpilé C, embarqué) + **`VM.exe`** (VM.Mod transpilé C, embarqué).
+- Mis à jour : Makefile (cibles `$(BIN)/OC`, `$(BIN)/VM`, `$(GEN)/OC.c`, `$(GEN)/VM.c`), build.cmd, `bootstrap/tests/run_tests.sh` (phases renommées **PASS-OCN** / **PASS-VME**, artefacts `.ocn.*` / `.vme.*`), README.md, docs/INSTALL.md, docs/REPRISE.md, docs/AUTOHEBERGEMENT.md, TODO.md.
+- Les entrées d'historique de ce journal conservent les anciens noms (obcc/obcvm) : ils y sont datés.
+- Tests : run complet Windows + WSL2 après renommage (résultat dans l'entrée suivante / REPRISE.md).

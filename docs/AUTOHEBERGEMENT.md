@@ -10,12 +10,12 @@ voir le `README.md` ; point d'entrée après compactage : [`REPRISE.md`](REPRISE
 
 ```
 stage-0 (C)          obc / obvm / obdis / ob2c en C — build racine (make / build.cmd)
-   │                 → build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} + build/lib + build/include
+   │                 → build/bin/{obc,obvm,obdis,ob2c,OC,VM} + build/lib + build/include
    ├─► étape 1 ✅ : module SYSTEM + opérateurs bitwise + casts (builtins 40–54)
    ├─► étape 2 ✅ : computed goto dans la VM C (dispatch rapide)
    ├─► étape 3 ✅ : backend C (`ob2c` : .obc → C déroulé, gcc ; option --embed autonome)
    ├─► étape 4 ✅ : VM.Mod écrit en Oberon (~2040 lignes, 163 procs), exécuté par obvm
-   ├─► étape 5 ✅ : VM.Mod transpilé en C par ob2c + gcc → obcvm.exe (natif embarqué)
+   ├─► étape 5 ✅ : VM.Mod transpilé en C par ob2c + gcc → VM.exe (natif embarqué)
    └─► étape 6 ✅ : compilateur en Oberon (OCS.Mod lexer + OC.Mod ~3980 lignes) émettant
                    du .obc octet-identique au stage-0 ET du C (backend -c), avec
                    auto-compilation au point fixe ; oc.obc → oc2.c → gcc → oc2 identique
@@ -27,7 +27,7 @@ C d'OC.Mod (`-c`) sert surtout à l'auto-hébergement du compilateur lui-même.
 
 Tests : **366/366** (`bootstrap/tests/run_tests.sh`) = 33 exemples × 8 phases
 (obvm C, natif ob2c, natif --embed, natif OC -c, VM.Mod sur obvm, VM.Mod natif,
-obcc, obcvm) + `PASS-OC` (cmp octet du .obc émis par OC.Mod vs stage-0) + 4 cas props.
+OC, VM) + `PASS-OC` (cmp octet du .obc émis par OC.Mod vs stage-0) + 4 cas props.
 
 ## 1. Interface avec l'OS : le module `SYSTEM`
 
@@ -110,7 +110,7 @@ l'instant.
 - **VM.Mod** : idem, en Oberon pur — `heap: POINTER TO ARRAY OF LONGINT` alloué par
   `NEW(heap, floor)`, `GrowHeap` ×2+1024 jusqu'à `MAXHEAP` = 64M cellules, floor lu par
   `PropLong`/`HeapFloor` (mêmes fichiers, même précédence). `HEAPCAP` = `heapCap`.
-  Conséquence : `obcvm OC.obc …` fonctionne avec un `OC.props` (`heap=64M`) à côté de
+  Conséquence : `VM OC.obc …` fonctionne avec un `OC.props` (`heap=64M`) à côté de
   OC.obc (OC.Mod a besoin de ~21,5M–38,5M cellules). Croissance mesurée identique à la C
   (`HeapGrow.Mod` : 8192 → 401068 des deux côtés).
 
@@ -122,17 +122,17 @@ l'instant.
   (OC.obc → OC2.obc → OC3.obc identiques).
 - Backend C : `obvm OC.obc X.Mod -c [-e|--embed] -o X.c` → gcc → exécutable natif ;
   point fixe C vérifié (`oc2` recompile OC.Mod en C identique). Phase `PASS-OCC`.
-- Binaires natifs embarqués : `build/bin/obcc.exe` (OC.Mod compilé natif) et
-  `build/bin/obcvm.exe` (VM.Mod compilé natif), construits par le build racine.
+- Binaires natifs embarqués : `build/bin/OC.exe` (OC.Mod compilé natif) et
+  `build/bin/VM.exe` (VM.Mod compilé natif), construits par le build racine.
 
 ## 7. Benchmarks compilateurs (02/12, `Bench2.Mod` = 54 Ko / 200 procs, .obc identique cmp)
 
 | Configuration | Temps | × vs C |
 |---|---|---|
 | `obc.exe` (C) | ~80 ms | 1,0 |
-| `obcc.exe` (OC.Mod → C → gcc, natif) | ~233 ms | ×3 |
+| `OC.exe` (OC.Mod → C → gcc, natif) | ~233 ms | ×3 |
 | `obvm OC.obc` (OC.Mod sur VM C) | ~466 ms | ×6 |
-| `obcvm OC.obc` (OC.Mod sur VM.Mod natif, `OC.props heap=64M`) | ~14,3 s | ×180 |
+| `VM OC.obc` (OC.Mod sur VM.Mod natif, `OC.props heap=64M`) | ~14,3 s | ×180 |
 
 Sur OC.Mod lui-même (~4000 lignes) : 90 ms / 450 ms / 1,35 s / ~49 s.
 Conclusion : la chaîne 100 % Oberon produit le même bytecode mais coûte ~2 niveaux
@@ -147,7 +147,7 @@ d'interprétation ; le chemin performant reste `obc` (compile) et `ob2c`+gcc (ex
 | 2 ✅ | computed goto dans `vm.c` | Bench : ×1,44 vs switch |
 | 3 ✅ | `ob2c` .obc → C (+ `--embed`) | phases PASS-C / PASS-EMBED |
 | 4 ✅ | `selfhost/VM.Mod` (threaded code) | phase PASS-VM |
-| 5 ✅ | VM.Mod natif (`obcvm.exe`) | phase PASS-VMN |
+| 5 ✅ | VM.Mod natif (`VM.exe`) | phase PASS-VMN |
 | 6 ✅ | `OCS.Mod` + `OC.Mod` → .obc identique + backend C, point fixe | phases PASS-OC / PASS-OCC / PASS-OBCC |
 
 ## 9. Reste à faire (hors de cette feuille de route)
