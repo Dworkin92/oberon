@@ -1,11 +1,10 @@
 MODULE Sqlite;
 (* Binding PUR Oberon de SQLite via le FFI generique du module SYSTEM :
      LOADLIB / SYMBOL / CALLC / CSTR / STR / MALLOC / FREE / PEEK.
-   Aucune glue C : la DLL sqlite3.dll est chargee a l'execution.
-   "sqlite3.dll" d'abord (repertoire de l'exe, PATH), puis le chemin absolu
-   C:\Local\Tools\sqlite3\sqlite3.dll en repli (Windows), puis
-   "libsqlite3.so.0" / "libsqlite3.so" (Linux/macOS, via LD_LIBRARY_PATH).
-   Les handles DB et Stmt sont de simples LONGINT (pointeurs sqlite3 et sqlite3_stmt).
+   Aucune glue C : la DLL sqlite3 est chargee a l'execution.
+   Ordre : $OBERON_HOME/lib/sqlite3.dll (absolu, prioritaire), puis "sqlite3.dll"
+   nu (repertoire de l'exe, PATH), puis "C:/Local/Tools/sqlite3/sqlite3.dll" en
+   repli (Windows), puis "libsqlite3.so.0" / "libsqlite3.so" (Linux/macOS).
    Limitation CALLC : args/retour entiers ou pointeurs (RAX) ; pour une fonction
    C a virgule flottante (ex. sqlite3_column_double -> XMM0), wrapper C mince. *)
 
@@ -15,6 +14,15 @@ IMPORT SYSTEM, Out;
 
 VAR lib, pOpen, pClose, pExec, pPrepare, pStep, pColInt, pColText, pColCount,
     pFinalize, pErrmsg: LONGINT;
+    home, osb, path: ARRAY 1024 OF CHAR;
+
+PROCEDURE Cat(VAR dst: ARRAY OF CHAR; s: ARRAY OF CHAR);
+VAR i, n: INTEGER;
+BEGIN
+  n := 0; WHILE (n < LEN(dst, 0) - 1) & (dst[n] # 0X) DO INC(n) END;
+  i := 0; WHILE (n < LEN(dst, 0) - 1) & (s[i] # 0X) DO dst[n] := s[i]; INC(n); INC(i) END;
+  dst[n] := 0X
+END Cat;
 
 PROCEDURE Open*(path: ARRAY OF CHAR; VAR db: LONGINT): INTEGER;
 VAR cp, pp, rc: LONGINT;
@@ -87,8 +95,18 @@ BEGIN
 END Errmsg;
 
 BEGIN
-  lib := SYSTEM.LOADLIB("sqlite3.dll");
-  IF lib = 0 THEN lib := SYSTEM.LOADLIB("C:\\Local\\Tools\\sqlite3\\sqlite3.dll") END;
+  (* ordre de recherche : $OBERON_HOME/lib/<dll> (chemin absolu, prioritaire —
+     un "sqlite3.dll" nu peut resoudre vers une autre copie presente dans le PATH),
+     puis nom nu, puis chemin absolu de repli, puis .so Linux *)
+  lib := 0;
+  IF SYSTEM.GETENV("OBERON_HOME", home) THEN
+    path[0] := 0X; Cat(path, home); Cat(path, "/lib/");
+    IF SYSTEM.GETENV("OS", osb) & (osb[0] = CHR(87)) THEN Cat(path, "sqlite3.dll")
+    ELSE Cat(path, "libsqlite3.so.0") END;
+    lib := SYSTEM.LOADLIB(path)
+  END;
+  IF lib = 0 THEN lib := SYSTEM.LOADLIB("sqlite3.dll") END;
+  IF lib = 0 THEN lib := SYSTEM.LOADLIB("C:/Local/Tools/sqlite3/sqlite3.dll") END;
   IF lib = 0 THEN lib := SYSTEM.LOADLIB("libsqlite3.so.0") END;  (* Linux *)
   IF lib = 0 THEN lib := SYSTEM.LOADLIB("libsqlite3.so") END;    (* dev symlink / macOS *)
   IF lib = 0 THEN

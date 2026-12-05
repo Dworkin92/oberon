@@ -71,6 +71,18 @@ Cell rtNew(VM *vm, int lmod, int typeidx);          /* OP_NEW: record or array p
 Cell rtNewDyn(VM *vm, int lmod, int typeidx, Cell n); /* OP_NEW_DYN: NEW(p, n), pointer to open array, runtime length */
 long obProcRun(const char *cmd);  /* proc_glue.c: run via shell, inherit stdio, return exit code */
 long obProcIO(const char *cmd, const char *in, long inLen, char *out, long outCap, char *err, long errCap); /* + stdin/stdout/stderr via temp files */
+/* net_glue.c: sockets as LONGINT handles (0 = invalid); builtin module Net, ids 104-114 */
+long obNetListen(int port);
+long obNetAccept(long ls);
+long obNetConnect(const char *host, int port);
+long obNetUDPBind(int port);
+long obNetSend(long s, const char *buf, long len);
+long obNetRecv(long s, char *buf, long max);
+long obNetSendTo(long s, const char *buf, long len, const char *host, int port);
+long obNetRecvFrom(long s, char *buf, long max, char *hostBuf, long hostCap, long *portOut);
+void obNetClose(long s);
+long obNetSetTimeout(long s, long ms);
+long obNetGetPort(long s);
 void rtDispose(VM *vm, Cell slotAddr, int lmod, int typeidx); /* OP_DISPOSE: free + NIL */
 Cell rtProcVal(VM *vm, int lmod, int pidx, int steps); /* OP_PROCVAL: plain proc value or closure snapshot */
 void rtCallP(VM *vm, Cell pv);                     /* OP_CALLP: indirect call through proc value */

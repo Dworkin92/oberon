@@ -151,10 +151,11 @@ exécuté par sa propre **machine virtuelle** (`obvm`).
                             + modules lib/ et selfhost/ précompilés (.Mod/.obc)
      include/               headers publics pour compiler le C généré (-Ibuild/include)
      gen/ obj/              C généré (obcc/obcvm) et .o intermédiaires
-   lib/                     bibliothèque de modules réutilisables (MathLib, Strings, Sqlite, ...)
+   lib/                     bibliothèque de modules réutilisables (MathLib, Strings, Sqlite, Xdr, ...)
    bootstrap/               stage-0 : la chaîne d'outils 100 % C (sources uniquement)
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]
                             + ffi_glue.c (FFI SYSTEM ids 80–95 : LOADLIB/SYMBOL/CALLC/...)
+                            + proc_glue.c (RUN/CAPTURE/PIPE ids 101–103) + net_glue.c (Net ids 104–114, TCP/UDP, -lws2_32 sous Windows)
      examples/              programmes de démo (.Mod)
      tests/                 run_tests.sh + oc_c_sweep.sh + sorties de référence
    selfhost/
@@ -265,6 +266,12 @@ Y copier également
 FFI : les DLL externes (ex. `sqlite3.dll`) sont chargées **à l'exécution** via
 `SYSTEM.LOADLIB` — aucun link statique. Côté natif, ajouter simplement
 `src/ffi_glue.c` à la ligne gcc (voir ci-dessous). Voir `lib/Sqlite.Mod` + `examples/SqlDemo.Mod`.
+
+Réseau : module builtin **`Net`** (sockets TCP/UDP, ids 104–114, `src/net_glue.c` — Winsock
+`-lws2_32` sous Windows, BSD natif sous Linux/macOS ; sockets = `LONGINT`, port 0 = éphémère) :
+`TCPListen/TCPAccept/TCPConnect/UDPBind/Send/Recv/SendTo/RecvFrom/Close/SetTimeout/GetPort`.
+Pour des échanges portables entre machines, codec **XDR (RFC 4506) pur Oberon** dans
+`lib/Xdr.Mod`. Démo déterministe (loopback) : `examples/NetDemo.Mod`. Voir `docs/LANGAGE.md` §6.
 
 ## Exemple
 

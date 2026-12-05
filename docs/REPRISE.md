@@ -3,7 +3,7 @@
 > **Règle d'or** : mettre ce fichier à jour à chaque fin de session (état, tests, prochaine étape).
 > Tout l'état du projet vit dans le dépôt ; une nouvelle session repart d'ici.
 
-## État actuel (01/12/2026 — vérifié) : 340/340 tests attendu, build/ à la racine (make / build.cmd), obcc+obcvm, MIN/MAX + &/OR court-circuit, FFI portable, **SYSTEM.ADR/GET/PUT/VAL implémentés (builtins 96–98, VAL = cas parser)**
+## État actuel (05/12/2026 — vérifié) : **386/386** (run_tests.sh complet, Windows) ; Net/Xdr ajoutés le 05/12 → 33 exemples dans TESTS_LIST. Build/ à la racine (make / build.cmd), obcc+obcvm, FFI portable, SYSTEM.ADR/GET/PUT/VAL (96–99), sous-processus (101–103), **module builtin `Net` TCP/UDP (104–114, `src/net_glue.c`) + `lib/Xdr.Mod` (XDR pur Oberon)**
 
 Chaîne complète **compilateur Oberon-07 → bytecode `.obc` → VM maison**, stage-0 en C,
 plus VM réécrite en Oberon **en threaded code**, et **auto-hébergement atteint** :
@@ -56,9 +56,9 @@ oberon/
   Makefile        build racine (Linux/MSYS2) ; build.cmd = idem Windows (cmd.exe)
   build/          OBERON_HOME local produit par make/build.cmd : bin/ (obc obvm obdis ob2c obcc obcvm),
                   lib/ (liboberon.dll/.so + modules lib/ et selfhost/ précompilés + [sqlite3.dll]), include/*.h, gen/ obj/
-  lib/            bibliothèque : MathLib.Mod, Strings.Mod, Sqlite.Mod (+ .obc recompilés par les tests)
-  bootstrap/      stage-0 100 % C, sources seules : src/ (obc obvm obdis ob2c, runtime rt.[ch] + ffi_glue.c),
-                  examples/ (33 .Mod), tests/run_tests.sh + oc_c_sweep.sh + expected/
+  lib/            bibliothèque : MathLib.Mod, Strings.Mod, Sqlite.Mod, Xdr.Mod (+ .obc recompilés par les tests)
+  bootstrap/      stage-0 100 % C, sources seules : src/ (obc obvm obdis ob2c, runtime rt.[ch] + ffi_glue.c + proc_glue.c + net_glue.c),
+                  examples/ (34 .Mod), tests/run_tests.sh + oc_c_sweep.sh + expected/
   selfhost/       VM.Mod, OC.Mod, OCS.Mod (recompilés par make/build.cmd et run_tests.sh)
 ```
 
@@ -70,7 +70,7 @@ make                                # Linux/MSYS2 (Makefile racine) ; sous Windo
                                     # -> build/bin/{obc,obvm,obdis,ob2c,obcc,obcvm} + build/lib + build/include
                                     # build/lib/liboberon.dll : penser à ajouter build/lib au PATH (Windows)
 cd bootstrap
-./tests/run_tests.sh                # 340/340 attendu ; « passed: 340  failed: 0 » (lent : arrière-plan)
+./tests/run_tests.sh                # 386/386 attendu (05/12) ; « passed: 386  failed: 0 » (lent : arrière-plan)
 ../build/bin/obc examples/Hello.Mod        # compile (.obc à côté du .Mod ; imports compilés aussi)
 ../build/bin/obvm examples/Hello.obc       # exécute sur la VM C
 ../build/bin/obdis examples/Hello.obc      # désassemble
@@ -111,7 +111,7 @@ les entrées de la variable d'environnement (séparateur `;` Windows / `:` POSIX
   réf heap nue) — flag `addrIsPayload` dans `parseDesignator` (parser.c). Bug 28/11 (crash
   `OCS.RecordTok` sur `t.name[i]`).
 - Cellules 64 bits ; adresses taggées (octet haut : 0x00 pile / 0x01 global / 0x02 tas / 0x03 proc).
-- **Builtins append-only** : derniers ids = 92 BYTECHK, 93 PACK, 94 UNPK, 95 CALLCA, **96 ADR, 97 GET, 98 PUT, 99 VAL** (01/12, §9.6), **100 HEAPCAP** (01/12), **101 RUN, 102 CAPTURE, 103 PIPE** (02/12, sous-processus, `proc_glue.c`). **Piège** : une proc de module builtin (mod=255) s'identifie par **`mod == 255 && procIndex == id`** — `mkBuiltinProc` renseigne `procIndex`, PAS `builtinId` (réservé aux prédéfinis `modId == -1`). `VAL` = cas spécial parser (aucun code émis). ADR/GET/PUT passent par `memRead`/`memWrite` (rt.c) sur adresses taguées ; marker `Type.anyType` (« ANY » accepte tout). Sous-processus : VM.Mod forward vers le host (buffers internes 8192 → `in`/`out`/`err` tronqués à 8191 sous VM.Mod). `proc_glue.c` est dans les objets de build.cmd ET Makefile.
+- **Builtins append-only** : derniers ids = 92 BYTECHK, 93 PACK, 94 UNPK, 95 CALLCA, **96 ADR, 97 GET, 98 PUT, 99 VAL** (01/12, §9.6), **100 HEAPCAP** (01/12), **101 RUN, 102 CAPTURE, 103 PIPE** (02/12, sous-processus, `proc_glue.c`), **104–114 = module `Net`** (05/12 : TCPListen/TCPAccept/TCPConnect/UDPBind/Send/Recv/SendTo/RecvFrom/Close/SetTimeout/GetPort, `net_glue.c`, sockets BSD = LONGINT, Winsock `-lws2_32` sous Windows). **Piège** : `Net.SendTo` prend `port` **par valeur** (z5 = {0,1,0,0,0}) ; `RecvFrom` prend `VAR host, VAR port` (z5r = {0,1,0,1,1}). VM.Mod forward via `IMPORT Net` + buffers internes 8192 (`RefToBuf`/`BufToGuest`); OC.Mod déclare le module builtin `Net` (byte-identique). Tests loopback déterministes (port 0 éphémère + GetPort) : `examples/NetDemo.Mod` + `lib/Xdr.Mod`. **Piège** : une proc de module builtin (mod=255) s'identifie par **`mod == 255 && procIndex == id`** — `mkBuiltinProc` renseigne `procIndex`, PAS `builtinId` (réservé aux prédéfinis `modId == -1`). `VAL` = cas spécial parser (aucun code émis). ADR/GET/PUT passent par `memRead`/`memWrite` (rt.c) sur adresses taguées ; marker `Type.anyType` (« ANY » accepte tout). Sous-processus : VM.Mod forward vers le host (buffers internes 8192 → `in`/`out`/`err` tronqués à 8191 sous VM.Mod). `proc_glue.c` est dans les objets de build.cmd ET Makefile.
 - **Adresse globale = gid absolu** résolu à la création (pas l'index d'import local) — sinon les `VAR`
   cross-module lisent le mauvais module. Idem dans `VM.Mod`. Max 256 modules.
 - Tas : **free-list first-fit + découpe** (bloc libre = `[0, taille, suivant]`) dans `rt.c` et `VM.Mod` ;
@@ -133,13 +133,15 @@ module `SYSTEM`
 (BAND/BOR/BXOR/BNOT/LSH/ROT/BIT/ARGC/ARGV/TICKS/EXIT, casts L2I/REALBITS/BITSREAL/I2REAL,
 FFI CALLC/CALLCA/LOADLIB/SYMBOL/… ids 80–95, **ADR/GET/PUT/VAL** §9.6 ids 96–99 — VAL = cast
 cellule sans code émis, ADR/GET/PUT = accès mémoire brut sur adresses taguées, voir docs/FFI.md §3.6),
+**sous-processus `RUN/CAPTURE/PIPE`** ids 101–103 (`proc_glue.c`, portable Win/POSIX),
+**module `Net` TCP/UDP** ids 104–114 + **XDR pur Oberon `lib/Xdr.Mod`** (05/12),
 superinstruction `OP_JUMPTABLE` pour les `CASE` denses.
 
 ## Prochaine étape — ✅ **groupe C terminé le 29/11 : OC.Mod émet du C, point fixe natif atteint**
 
 `obvm OC.obc X.Mod -c [-e|--embed] -o X.c` → `gcc -O2 -Isrc X.c src/rt.c src/ob.c src/model.c src/module.c src/ffi_glue.c -lm`.
 **Point fixe C vérifié** : `obvm OC.obc OC.Mod -c -o OC.c` → gcc → `oc2.exe` → `oc2.exe OC.obc OC.Mod -c -o OC.c` → `cmp` identique ; oc2 recompile Primes byte-identique. Phase `PASS-OCC` dans run_tests.sh (31 exemples). `--embed` OC fonctionne (exe autonome sans .obc).
-Reste optionnel : superinstructions côté VM.Mod. ✅ **01/12 : `SYSTEM.ADR/GET/PUT/VAL` faits** (builtins 96–98 + cas spécial parser VAL, marker `Type.anyType`, test `SysAdr.Mod`, docs FFI.md §3.6). Prochaine grosse étape : GUI dans le dépôt séparé `oberon-gui` (SDL2 + Nuklear, `lib/Gui.Mod` pur Oberon via FFI).
+Reste optionnel : superinstructions côté VM.Mod. ✅ **01/12 : `SYSTEM.ADR/GET/PUT/VAL` faits** (builtins 96–98 + cas spécial parser VAL, marker `Type.anyType`, test `SysAdr.Mod`, docs FFI.md §3.6). ✅ **05/12 : module builtin `Net` TCP/UDP (ids 104–114, `net_glue.c`) + `lib/Xdr.Mod` (XDR RFC 4506 pur Oberon) + `examples/NetDemo.Mod` (loopback déterministe) — 386/386 sous Windows, WSL2 en cours de validation**. Prochaine grosse étape : GUI dans le dépôt séparé `oberon-gui` (SDL2 + Nuklear, `lib/Gui.Mod` pur Oberon via FFI) ; puis protocoles wire SGBDR purs Oberon sur `Net` (`lib/Pg.Mod`, `lib/MariaDB.Mod`, voir TODO.md).
 
 Pièges OC.Mod (ne pas régresser) : **jamais de champ tableau inline de record (t.name) passé
 en param open array** — les `name` sont des `StrRef = POINTER TO ARRAY … OF CHAR` ; `&`/`OR`

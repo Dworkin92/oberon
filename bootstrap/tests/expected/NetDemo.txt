@@ -1,0 +1,5 @@
+udp sent 32 bytes
+udp recv 32 bytes from 127.0.0.1
+xdr: i=42 l=123456789012345 r=       3.5 s=bonjour (len=7)
+tcp sent 20 bytes
+tcp recv 20 bytes: s=hello tcp (len=9) i=-7

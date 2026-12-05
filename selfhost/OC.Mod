@@ -59,6 +59,9 @@ CONST
   B_SYS_ADR=96; B_SYS_GET=97; B_SYS_PUT=98; B_SYS_VAL=99;  (* ADR/GET/PUT/VAL, report §9.6 *)
   B_SYS_HEAPCAP=100;  (* guest heap capacity in cells *)
   B_PROC_RUN=101; B_PROC_CAPTURE=102; B_PROC_PIPE=103;  (* subprocesses (proc_glue.c) *)
+  B_NET_LISTEN=104; B_NET_ACCEPT=105; B_NET_CONNECT=106; B_NET_UDPBIND=107;
+  B_NET_SEND=108; B_NET_RECV=109; B_NET_SENDTO=110; B_NET_RECVFROM=111;
+  B_NET_CLOSE=112; B_NET_TIMEOUT=113; B_NET_GETPORT=114;  (* module Net (net_glue.c) *)
 
   M_VAL=0; M_ADDR=1; M_VARARG=2;
 
@@ -154,7 +157,7 @@ VAR
   scopeTop: INTEGER;
   typeInt, typeReal, typeBool, typeChar, typeSet, typeNil, typeLongint, typeByte: Type;
   typeProc0, typeCharArrayAny, typeAnyPointer, typeAny: Type;
-  builtinOut, builtinIn, builtinFiles, builtinSystem: Obj;
+  builtinOut, builtinIn, builtinFiles, builtinSystem, builtinNet: Obj;
   withShadows: ARRAY 64 OF Obj; nWithShadows: INTEGER;
 
   modName: ARRAY 64 OF CHAR;
@@ -772,11 +775,13 @@ BEGIN
 END AppendMember;
 
 PROCEDURE MakeBuiltinModules();
-VAR out, in, files, system: Obj;
+VAR out, in, files, system, net: Obj;
     mh, mt: Obj;
     zv: ARRAY 2 OF INTEGER; vv: ARRAY 1 OF INTEGER;
     z3: ARRAY 3 OF INTEGER; z10: ARRAY 10 OF INTEGER;
+    z5: ARRAY 5 OF INTEGER; z5r: ARRAY 5 OF INTEGER;
     t1: ARRAY 1 OF Type; t2: ARRAY 2 OF Type; t3: ARRAY 3 OF Type; t10: ARRAY 10 OF Type;
+    t5: ARRAY 5 OF Type;
     fileDesc, filePtr: Type;
     fh, fe: Field;
     o: Obj;
@@ -920,7 +925,36 @@ BEGIN
   t10[0] := typeCharArrayAny; t10[1] := typeCharArrayAny; t10[2] := typeCharArrayAny; t10[3] := typeCharArrayAny;
   z10[0] := 0; z10[1] := 0; z10[2] := 1; z10[3] := 1;
   o := MkBuiltinProc("PIPE", B_PROC_PIPE, 4, t10, z10); o.typ := typeLongint; AppendMember(mh, mt, o);
-  system.members := mh; builtinSystem := system
+  system.members := mh; builtinSystem := system;
+
+  (* Net module: TCP/UDP sockets (net_glue.c, ids 104-114) *)
+  net := NewObj("Net", CL_MODULE); net.modId := 255; net.builtin := TRUE;
+  mh := NIL; mt := NIL;
+  z5[0] := 0; z5[1] := 1; z5[2] := 0; z5[3] := 0; z5[4] := 0;
+  z5r[0] := 0; z5r[1] := 1; z5r[2] := 0; z5r[3] := 1; z5r[4] := 1;
+  t5[0] := typeLongint; t5[1] := typeCharArrayAny; t5[2] := typeInt;
+  t5[3] := typeCharArrayAny; t5[4] := typeInt;
+  t1[0] := typeInt;
+  o := MkBuiltinProc("TCPListen", B_NET_LISTEN, 1, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t1[0] := typeLongint;
+  o := MkBuiltinProc("TCPAccept", B_NET_ACCEPT, 1, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t2[0] := typeCharArrayAny; t2[1] := typeInt; zv[0] := 0; zv[1] := 0;
+  o := MkBuiltinProc("TCPConnect", B_NET_CONNECT, 2, t2, zv); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t1[0] := typeInt;
+  o := MkBuiltinProc("UDPBind", B_NET_UDPBIND, 1, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t3[0] := typeLongint; t3[1] := typeCharArrayAny; t3[2] := typeInt;
+  z3[0] := 0; z3[1] := 1; z3[2] := 0;
+  o := MkBuiltinProc("Send", B_NET_SEND, 3, t3, z3); o.typ := typeLongint; AppendMember(mh, mt, o);
+  o := MkBuiltinProc("Recv", B_NET_RECV, 3, t3, z3); o.typ := typeLongint; AppendMember(mh, mt, o);
+  o := MkBuiltinProc("SendTo", B_NET_SENDTO, 5, t5, z5); o.typ := typeLongint; AppendMember(mh, mt, o);
+  o := MkBuiltinProc("RecvFrom", B_NET_RECVFROM, 5, t5, z5r); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t1[0] := typeLongint;
+  AppendMember(mh, mt, MkBuiltinProc("Close", B_NET_CLOSE, 1, t1, z1g));
+  t2[0] := typeLongint; t2[1] := typeInt; zv[0] := 0; zv[1] := 0;
+  o := MkBuiltinProc("SetTimeout", B_NET_TIMEOUT, 2, t2, zv); o.typ := typeLongint; AppendMember(mh, mt, o);
+  t1[0] := typeLongint;
+  o := MkBuiltinProc("GetPort", B_NET_GETPORT, 1, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
+  net.members := mh; builtinNet := net
 END MakeBuiltinModules;
 
 (* ---------- forward declarations for the mutually recursive parser ---------- *)
@@ -3086,6 +3120,7 @@ BEGIN
   ELSIF NameEqS(real, "In") THEN src := builtinIn
   ELSIF NameEqS(real, "Files") THEN src := builtinFiles
   ELSIF NameEqS(real, "SYSTEM") THEN src := builtinSystem
+  ELSIF NameEqS(real, "Net") THEN src := builtinNet
   ELSE isBuiltin := FALSE; src := NIL END;
   IF isBuiltin THEN
     cp := NewObj(alias, CL_MODULE);

@@ -31,14 +31,17 @@ enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
        B_BYTECHK = 92, B_PACK, B_UNPK, /* Oberon-07 BYTE range check + PACK/UNPK (append-only) */
        B_FFI_CALLCA = 95, /* CALLCA(fn, n, argsPtr): args via tableau int64 (append-only) */
        B_SYS_ADR = 96, B_SYS_GET, B_SYS_PUT, B_SYS_VAL, B_SYS_HEAPCAP,
-       B_PROC_RUN = 101, B_PROC_CAPTURE, B_PROC_PIPE }; /* SYSTEM.ADR/GET/PUT/VAL/HEAPCAP + subprocesses (append-only) */
+       B_PROC_RUN = 101, B_PROC_CAPTURE, B_PROC_PIPE,
+       B_NET_LISTEN = 104, B_NET_ACCEPT, B_NET_CONNECT, B_NET_UDPBIND,
+       B_NET_SEND, B_NET_RECV, B_NET_SENDTO, B_NET_RECVFROM,
+       B_NET_CLOSE, B_NET_TIMEOUT, B_NET_GETPORT }; /* module Net (net_glue.c, append-only) */
 
 #define M_VAL 0
 #define M_ADDR 1
 #define M_VARARG 2
 
 static int curLevel;
-static Obj *builtinOut, *builtinIn, *builtinFiles, *builtinSystem;
+static Obj *builtinOut, *builtinIn, *builtinFiles, *builtinSystem, *builtinNet;
 static Obj *withShadows[64]; static int nWithShadows; /* WITH guards: vars shadowed in current scope */
 
 static int isIntLike(Type *t) { return t == typeInt || t == typeLongint || (t && t->kind == TK_BYTE); }
@@ -311,15 +314,41 @@ static void makeBuiltinModules(void) {
     Type *t4v[4] = {typeCharArrayAny, typeCharArrayAny, typeCharArrayAny, typeCharArrayAny};
     *st = mkBuiltinProc("PIPE", B_PROC_PIPE, 4, z4v, t4v); (*st)->type = typeLongint; st = &(*st)->next; }
   builtinSystem = system;
+
+  /* Net module: TCP/UDP sockets (net_glue.c, ids 104-114) */
+  Obj *net = newObj("Net", CL_MODULE);
+  net->modId = 255; net->builtin = 1;
+  Obj **nt = &net->members;
+  { int z1[1] = {0}, z2[2] = {0,0}, z3v[3] = {0,1,0}, z5[5] = {0,1,0,0,0}, z5r[5] = {0,1,0,1,1};
+    Type *t1l[1] = {typeLongint};
+    Type *t1i[1] = {typeInt};
+    Type *t2c[2] = {typeCharArrayAny, typeInt};
+    Type *t2l[2] = {typeLongint, typeInt};
+    Type *t3b[3] = {typeLongint, typeCharArrayAny, typeInt};
+    Type *t5[5] = {typeLongint, typeCharArrayAny, typeInt, typeCharArrayAny, typeInt};
+    *nt = mkBuiltinProc("TCPListen", B_NET_LISTEN, 1, z1, t1i); (*nt)->type = typeLongint; nt = &(*nt)->next;
+    *nt = mkBuiltinProc("TCPAccept", B_NET_ACCEPT, 1, z1, t1l); (*nt)->type = typeLongint; nt = &(*nt)->next;
+    *nt = mkBuiltinProc("TCPConnect", B_NET_CONNECT, 2, z2, t2c); (*nt)->type = typeLongint; nt = &(*nt)->next;
+    *nt = mkBuiltinProc("UDPBind", B_NET_UDPBIND, 1, z1, t1i); (*nt)->type = typeLongint; nt = &(*nt)->next;
+    *nt = mkBuiltinProc("Send", B_NET_SEND, 3, z3v, t3b); (*nt)->type = typeLongint; nt = &(*nt)->next;
+    *nt = mkBuiltinProc("Recv", B_NET_RECV, 3, z3v, t3b); (*nt)->type = typeLongint; nt = &(*nt)->next;
+    *nt = mkBuiltinProc("SendTo", B_NET_SENDTO, 5, z5, t5); (*nt)->type = typeLongint; nt = &(*nt)->next;
+    *nt = mkBuiltinProc("RecvFrom", B_NET_RECVFROM, 5, z5r, t5); (*nt)->type = typeLongint; nt = &(*nt)->next;
+    *nt = mkBuiltinProc("Close", B_NET_CLOSE, 1, z1, t1l); nt = &(*nt)->next;
+    *nt = mkBuiltinProc("SetTimeout", B_NET_TIMEOUT, 2, z2, t2l); (*nt)->type = typeLongint; nt = &(*nt)->next;
+    *nt = mkBuiltinProc("GetPort", B_NET_GETPORT, 1, z1, t1l); (*nt)->type = typeLongint; nt = &(*nt)->next;
+  }
+  builtinNet = net;
 }
 
 /* ---------- imports ---------- */
 static void installImport(const char *real, const char *alias, const char *dir) {
   int modId;
-  if (!strcmp(real, "Out") || !strcmp(real, "In") || !strcmp(real, "Files") || !strcmp(real, "SYSTEM")) {
+  if (!strcmp(real, "Out") || !strcmp(real, "In") || !strcmp(real, "Files") || !strcmp(real, "SYSTEM") || !strcmp(real, "Net")) {
     Obj *src = !strcmp(real, "Out") ? builtinOut
              : (!strcmp(real, "In") ? builtinIn
-             : (!strcmp(real, "Files") ? builtinFiles : builtinSystem));
+             : (!strcmp(real, "Files") ? builtinFiles
+             : (!strcmp(real, "SYSTEM") ? builtinSystem : builtinNet)));
     Obj *cp = newObj(alias, CL_MODULE);
     cp->modId = 255; cp->builtin = 1; cp->members = src->members;
     insertObj(cp);

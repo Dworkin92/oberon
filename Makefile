@@ -20,7 +20,7 @@ LIB = $(BUILD)/lib
 INC = $(BUILD)/include
 GEN = $(BUILD)/gen
 OBJ = $(BUILD)/obj
-HELPERS = ob lexer model module parser rt vm ffi_glue proc_glue
+HELPERS = ob lexer model module parser rt vm ffi_glue proc_glue net_glue
 HELPER_O = $(patsubst %,$(OBJ)/%.o,$(HELPERS))
 
 UNAME_S := $(shell uname -s)
@@ -29,8 +29,8 @@ ifneq (,$(IS_WIN))
   # Windows (MSYS2/MinGW make or Linux make with OS=Windows_NT): DLL + PATH lookup
   EXE = .exe
   SHARED = $(LIB)/liboberon.dll
-  SHLINK = -shared -Wl,--out-implib,$(LIB)/liboberon.dll.a -Wl,--export-all-symbols
-  LIBLINK = -L$(LIB) -loberon
+  SHLINK = -shared -Wl,--out-implib,$(LIB)/liboberon.dll.a -Wl,--export-all-symbols -lws2_32
+  LIBLINK = -L$(LIB) -loberon -lws2_32
   SQLITE_DLL = $(if $(wildcard /c/Local/Tools/sqlite3/sqlite3.dll),/c/Local/Tools/sqlite3/sqlite3.dll,)
 else
   # Linux/macOS: shared object + rpath so build/bin exes find ../lib without env vars

@@ -289,3 +289,33 @@
   libsqlite3.so. `examples/ProcRun.Mod` portable : détecte l'OS via GETENV("OS")=Windows_NT
   → `cmd /c …` vs `sh -c "…"` (guillemets via CHR(34), pas d'escape dans nos chaînes) ;
   sortie identique des deux côtés.
+
+## 05/12/2026 — module builtin `Net` (TCP/UDP) + XDR pur Oberon ✅
+
+- `bootstrap/src/net_glue.c` (nouveau) : sockets BSD — Winsock sous Windows
+  (`#ifdef _WIN32`, WSAStartup lazy, link `-lws2_32` ajouté à build.cmd/Makefile),
+  BSD natif sous Linux/macOS. Un socket = un `LONGINT` (0 = invalide), port 0 = éphémère.
+- Builtin ids **104–114** (append-only) : `TCPListen/TCPAccept/TCPConnect/UDPBind/
+  Send/Recv/SendTo/RecvFrom/Close/SetTimeout/GetPort`. Déclarés dans parser.c
+  (module builtin `Net`, `installImport`), dispatch dans rt.c (`refToBuf`/`bufToRef`,
+  `strToArray`, `memWrite` pour les VAR out). **Piège trouvé** : `SendTo` prend `port`
+  par valeur (z5={0,1,0,0,0}) — un VAR ici passait une adresse taguée comme port →
+  sendto -1 → « index out of range » en aval. `SetTimeout` déclaré avec type de retour
+  LONGINT (cohérence hasResult). VM.Mod : `IMPORT Net` + cases 104–114 dans CallBuiltin
+  (buffers internes 8192, helpers `RefToBuf`/`BufToGuest`) ; OC.Mod : module builtin `Net`
+  déclaré → `.obc` **byte-identique** au stage-0 sur NetDemo.
+- `lib/Xdr.Mod` (nouveau, pur Oberon) : codec **XDR RFC 4506** (big-endian, pad 4) :
+  `PutInt/GetInt` (i32), `PutLong/GetLong` (i64), `PutReal/GetReal` (double IEEE-754
+  via `SYSTEM.REALBITS/BITSREAL`), `PutBytes/GetBytes`, `PutString/GetString`, `Pad`.
+- `examples/NetDemo.Mod` + `tests/expected/NetDemo.txt` + TESTS_LIST : **loopback
+  déterministe** (UDPBind(0)+SendTo/RecvFrom soi-même, TCPListen(0)+Connect+Accept+Send/Recv,
+  ports éphémères non affichés) → passe dans les 8 phases (PASS, PASS-C, PASS-EMBED,
+  PASS-OCC, PASS-VM, PASS-VMN, PASS-OBCC, PASS-OBCVM, + PASS-OC byte-cmp).
+- **Bug pré-existant révélé** : `LOADLIB("sqlite3.dll")` résolvait vers la copie sqlite3.dll
+  embarquée de le-chat-desktop (présente dans le PATH système) → segfault dans CALLC.
+  Fix `lib/Sqlite.Mod` : charger d'abord **`$OBERON_HOME/lib/sqlite3.dll` (chemin absolu)**,
+  puis nom nu, puis `C:/Local/Tools/sqlite3/sqlite3.dll`, puis `.so` Linux. SqlDemo à nouveau OK.
+- Tests : run complet en cours après rebuild (build.cmd) — NetDemo 8/8 en partiel (122/122).
+- Note outils : ne PAS compiler les cibles natives avec le gcc MSYS2 ucrt64 contre
+  liboberon.dll winlibs (mix de CRT → segfault) ; utiliser le gcc winlibs 16.2.0 comme
+  run_tests.sh (`CC=/c/Local/Tools/mingw64-16.2.0/bin/gcc.exe`).

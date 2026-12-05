@@ -33,6 +33,30 @@ static void refToStr(VM *vm, Cell ref, char *buf, int max) {
   buf[n] = 0;
 }
 
+/* read up to max bytes from a guest char/byte array ref into a C buffer; returns count */
+static long refToBuf(VM *vm, Cell ref, char *buf, long max) {
+  long n = 0;
+  if (ref) {
+    int ndim = (int)-vm->heap[ref];
+    int total = (int)vm->heap[ref + ndim + 1];
+    int hdr = ndim + 2;
+    long lim = total < max ? total : max;
+    for (long i = 0; i < lim; i++) buf[n++] = (char)(vm->heap[ref + hdr + i] & 0xFF);
+  }
+  return n;
+}
+
+/* write n bytes from a C buffer into a guest char/byte array (VAR slot address) */
+static void bufToRef(VM *vm, Cell slotAddr, const char *buf, long n) {
+  Cell ref = memRead(vm, slotAddr);
+  if (!ref) vmRuntimeError(vm, "array is NIL");
+  int ndim = (int)-vm->heap[ref];
+  int total = (int)vm->heap[ref + ndim + 1];
+  int hdr = ndim + 2;
+  long lim = n < total ? n : total;
+  for (long i = 0; i < lim; i++) vm->heap[ref + hdr + i] = (unsigned char)buf[i];
+}
+
 /* write a C string into a guest char array (via its VAR slot address), NUL-terminated, truncated */
 static void strToArray(VM *vm, Cell slotAddr, const char *s) {
   Cell ref = memRead(vm, slotAddr);
@@ -865,6 +889,49 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       vm->stack[base] = (Cell)rc;
       break;
     }
+    case 104: vm->stack[base] = (Cell)obNetListen((int)(int32_t)arg[0]); break;            /* Net.TCPListen(port) */
+    case 105: vm->stack[base] = (Cell)obNetAccept(arg[0]); break;                            /* Net.TCPAccept(ls) */
+    case 106: { char host[256]; refToStr(vm, arg[0], host, sizeof host);                     /* Net.TCPConnect(host, port) */
+                vm->stack[base] = (Cell)obNetConnect(host, (int)(int32_t)arg[1]); break; }
+    case 107: vm->stack[base] = (Cell)obNetUDPBind((int)(int32_t)arg[0]); break;              /* Net.UDPBind(port) */
+    case 108: { /* Net.Send(s, VAR buf, len) */
+      long len = arg[2];
+      char *cb = (char *)malloc(len > 0 ? len : 1);
+      refToBuf(vm, memRead(vm, arg[1]), cb, len);
+      vm->stack[base] = (Cell)obNetSend(arg[0], cb, len);
+      free(cb); break;
+    }
+    case 109: { /* Net.Recv(s, VAR buf, max) -> n (0 closed, -1 err) */
+      long max = arg[2];
+      char *cb = (char *)malloc(max > 0 ? max : 1);
+      long n = obNetRecv(arg[0], cb, max);
+      if (n > 0) bufToRef(vm, arg[1], cb, n);
+      vm->stack[base] = (Cell)n;
+      free(cb); break;
+    }
+    case 110: { /* Net.SendTo(s, VAR buf, len, host, port) */
+      long len = arg[2];
+      char host[256];
+      refToStr(vm, arg[3], host, sizeof host);
+      char *cb = (char *)malloc(len > 0 ? len : 1);
+      refToBuf(vm, memRead(vm, arg[1]), cb, len);
+      vm->stack[base] = (Cell)obNetSendTo(arg[0], cb, len, host, (int)(int32_t)arg[4]);
+      free(cb); break;
+    }
+    case 111: { /* Net.RecvFrom(s, VAR buf, max, VAR host, VAR port) -> n */
+      long max = arg[2];
+      char host[64]; long port = 0;
+      char *cb = (char *)malloc(max > 0 ? max : 1);
+      long n = obNetRecvFrom(arg[0], cb, max, host, sizeof host, &port);
+      if (n > 0) bufToRef(vm, arg[1], cb, n);
+      strToArray(vm, arg[3], host);
+      memWrite(vm, arg[4], (Cell)port);
+      vm->stack[base] = (Cell)n;
+      free(cb); break;
+    }
+    case 112: obNetClose(arg[0]); break;                                                     /* Net.Close(s) */
+    case 113: vm->stack[base] = (Cell)obNetSetTimeout(arg[0], arg[1]); break;                 /* Net.SetTimeout(s, ms) */
+    case 114: vm->stack[base] = (Cell)obNetGetPort(arg[0]); break;                            /* Net.GetPort(s) */
     case 103: { /* SYSTEM.PIPE(cmd, in, VAR out, VAR err): LONGINT — + feed stdin from in */
       char cmd[1024], in[65536];
       refToStr(vm, arg[0], cmd, sizeof cmd);
@@ -911,6 +978,8 @@ int builtinHasResult(int id) {
     case 99: /* SYSTEM.VAL (defensive) */
     case 100: /* SYSTEM.HEAPCAP */
     case 101: case 102: case 103: /* RUN / CAPTURE / PIPE */
+    case 104: case 105: case 106: case 107: case 108: case 109: /* Net with result */
+    case 110: case 111: case 113: case 114:
       return 1;
   }
   return 0;
@@ -945,6 +1014,10 @@ int builtinNparams(int id) {
     case 101: return 1;           /* SYSTEM.RUN(cmd) */
     case 102: return 3;           /* SYSTEM.CAPTURE(cmd, VAR out, VAR err) */
     case 103: return 4;           /* SYSTEM.PIPE(cmd, in, VAR out, VAR err) */
+    case 104: case 105: case 107: case 112: case 114: return 1;  /* Net: listen/accept/udpbind/close/getport */
+    case 106: case 113: return 2;                                  /* connect(host,port), settimeout(s,ms) */
+    case 108: case 109: return 3;                                  /* send/recv(s, buf, len) */
+    case 110: case 111: return 5;                                  /* sendto/recvfrom */
     /* 47 (ARGC), 49 (TICKS): 0 params -> default */
   }
   return 0;

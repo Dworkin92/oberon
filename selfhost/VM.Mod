@@ -10,7 +10,7 @@ MODULE VM;
    The opcode numbers below are generated from bootstrap/src/ob.h and the
    builtin ids from bootstrap/src/parser.c — keep them in sync. *)
 
-IMPORT Out, In, Files, SYSTEM;
+IMPORT Out, In, Files, SYSTEM, Net;
 
 CONST
   (* --- opcodes (generated from bootstrap/src/ob.h) --- *)
@@ -72,6 +72,9 @@ CONST
   B_SYS_ADR = 96; B_SYS_GET = 97; B_SYS_PUT = 98; B_SYS_VAL = 99;  (* ADR/GET/PUT/VAL, report §9.6 *)
   B_SYS_HEAPCAP = 100;  (* capacity of the guest heap in cells *)
   B_PROC_RUN = 101; B_PROC_CAPTURE = 102; B_PROC_PIPE = 103;  (* subprocesses (proc_glue.c) *)
+  B_NET_LISTEN = 104; B_NET_ACCEPT = 105; B_NET_CONNECT = 106; B_NET_UDPBIND = 107;
+  B_NET_SEND = 108; B_NET_RECV = 109; B_NET_SENDTO = 110; B_NET_RECVFROM = 111;
+  B_NET_CLOSE = 112; B_NET_TIMEOUT = 113; B_NET_GETPORT = 114;  (* module Net (net_glue.c) *)
 
   (* --- type kinds (bootstrap/src/model.h) --- *)
   TK_ARRAY = 7; TK_RECORD = 8; TK_POINTER = 9; TK_LONGINT = 10; TK_PROC = 11; TK_BYTE = 12;
@@ -400,6 +403,27 @@ BEGIN
   FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(s[i]) END;
   heap[ref+hdr+n] := 0
 END CopyToGuest;
+
+(* copy n cells of a guest char array (heap ref) into a host buffer, clamped *)
+PROCEDURE RefToBuf(ref: LONGINT; VAR buf: ARRAY OF CHAR; n: INTEGER);
+VAR ndim, total, hdr, i, r: INTEGER;
+BEGIN
+  r := SYSTEM.L2I(ref);
+  ndim := -SYSTEM.L2I(heap[r]); total := SYSTEM.L2I(heap[r+ndim+1]); hdr := ndim+2;
+  IF n > total THEN n := total END;
+  IF n > LEN(buf, 0) THEN n := LEN(buf, 0) END;
+  FOR i := 0 TO n-1 DO buf[i] := CHR(SYSTEM.L2I(SYSTEM.BAND(heap[r+hdr+i], 255))) END
+END RefToBuf;
+
+(* copy n bytes of a host buffer into a guest char array (VAR slot address), clamped *)
+PROCEDURE BufToGuest(VAR buf: ARRAY OF CHAR; addr: LONGINT; n: INTEGER);
+VAR ref, ndim, total, hdr, i: INTEGER;
+BEGIN
+  ref := SYSTEM.L2I(MemRead(addr));
+  ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+  IF n > total THEN n := total END;
+  FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(buf[i]) END
+END BufToGuest;
 
 PROCEDURE FB32(o: INTEGER): LONGINT;
 BEGIN RETURN fbuf[o] + fbuf[o+1]*256 + fbuf[o+2]*65536 + fbuf[o+3]*16777216 END;
@@ -881,6 +905,10 @@ BEGIN
   | 101: RETURN 1                       (* RUN(cmd) *)
   | 102: RETURN 3                       (* CAPTURE(cmd, VAR out, VAR err) *)
   | 103: RETURN 4                       (* PIPE(cmd, in, VAR out, VAR err) *)
+  | 104, 105, 107, 112, 114: RETURN 1   (* Net: listen/accept/udpbind/close/getport *)
+  | 106, 113: RETURN 2                  (* Net: connect(host,port), settimeout(s,ms) *)
+  | 108, 109: RETURN 3                  (* Net: send/recv(s, VAR buf, len) *)
+  | 110, 111: RETURN 5                  (* Net: sendto/recvfrom *)
   ELSE RETURN 0 (* 4, 47, 49 *)
   END
 END;
@@ -891,6 +919,7 @@ BEGIN
     20, 21, 23, 25, 27, 28, 29, 31, 32,
     40, 41, 42, 43, 44, 45, 46, 47, 49, 51, 52, 53, 54,
     80, 81, 82, 84, 86, 88, 90, 91, 92, 95, 96, 99, 100, 101, 102, 103: RETURN 1  (* + HEAPCAP, RUN/CAPTURE/PIPE *)
+  | 104, 105, 106, 107, 108, 109, 110, 111, 113, 114: RETURN 1              (* Net with result *)
   ELSE RETURN 0
   END
 END;
@@ -901,6 +930,8 @@ VAR ref, ndim, total, hdr, i, n, len, h, c, e: INTEGER;
     hf: Files.File; hx: INTEGER; hr: REAL; hc: CHAR;
     hb: ARRAY 256 OF CHAR; nm: ARRAY 256 OF CHAR;
     ob, eb, ib: ARRAY 8192 OF CHAR;  (* subprocess capture buffers (RUN/CAPTURE/PIPE) *)
+    nb: ARRAY 8192 OF CHAR;          (* Net send/recv buffer *)
+    rport: INTEGER;                  (* Net.RecvFrom port out *)
     v, bits: LONGINT;
 BEGIN
   CASE id OF
@@ -1014,6 +1045,29 @@ BEGIN
   | 103: RefToStr(stack[base], nm); RefToStr(stack[base+1], ib);             (* PIPE(cmd, in, VAR out, VAR err) *)
       stack[base] := SYSTEM.PIPE(nm, ib, ob, eb);
       CopyToGuest(ob, stack[base+2]); CopyToGuest(eb, stack[base+3])
+  | 104: stack[base] := Net.TCPListen(SYSTEM.L2I(stack[base]))               (* Net.TCPListen(port) *)
+  | 105: stack[base] := Net.TCPAccept(stack[base])                           (* Net.TCPAccept(ls) *)
+  | 106: RefToStr(stack[base], nm);                                           (* Net.TCPConnect(host, port) *)
+      stack[base] := Net.TCPConnect(nm, SYSTEM.L2I(stack[base+1]))
+  | 107: stack[base] := Net.UDPBind(SYSTEM.L2I(stack[base]))                 (* Net.UDPBind(port) *)
+  | 108: n := SYSTEM.L2I(stack[base+2]); IF n > 8192 THEN n := 8192 END;      (* Net.Send(s, VAR buf, len) *)
+      RefToBuf(MemRead(stack[base+1]), nb, n);
+      stack[base] := Net.Send(stack[base], nb, n)
+  | 109: n := SYSTEM.L2I(stack[base+2]); IF n > 8192 THEN n := 8192 END;      (* Net.Recv(s, VAR buf, max) *)
+      stack[base] := Net.Recv(stack[base], nb, n);
+      IF stack[base] > 0 THEN BufToGuest(nb, stack[base+1], SYSTEM.L2I(stack[base])) END
+  | 110: n := SYSTEM.L2I(stack[base+2]); IF n > 8192 THEN n := 8192 END;      (* Net.SendTo(s, VAR buf, len, host, port) *)
+      RefToStr(stack[base+3], nm);
+      RefToBuf(MemRead(stack[base+1]), nb, n);
+      stack[base] := Net.SendTo(stack[base], nb, n, nm, SYSTEM.L2I(stack[base+4]))
+  | 111: n := SYSTEM.L2I(stack[base+2]); IF n > 8192 THEN n := 8192 END;      (* Net.RecvFrom(s, VAR buf, max, VAR host, VAR port) *)
+      stack[base] := Net.RecvFrom(stack[base], nb, n, hb, rport);
+      IF stack[base] > 0 THEN BufToGuest(nb, stack[base+1], SYSTEM.L2I(stack[base])) END;
+      CopyToGuest(hb, stack[base+3]);
+      MemWrite(stack[base+4], rport)
+  | 112: Net.Close(stack[base])                                              (* Net.Close(s) *)
+  | 113: stack[base] := Net.SetTimeout(stack[base], SYSTEM.L2I(stack[base+1])) (* Net.SetTimeout(s, ms) *)
+  | 114: stack[base] := Net.GetPort(stack[base])                             (* Net.GetPort(s) *)
   | 95: stack[base] := SYSTEM.CALLCA(stack[base], SYSTEM.L2I(stack[base+1]), stack[base+2])  (* FFI CALLCA *)
   | 92: (* BYTECHK(v): range 0..255, value passes through *)
       v := stack[base];

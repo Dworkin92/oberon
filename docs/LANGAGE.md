@@ -249,6 +249,32 @@ PROCEDURE Exists(name: ARRAY OF CHAR): BOOLEAN;
 stockent un caractère par cellule de 8 octets (les échanges avec les fichiers
 sont faits octet par octet côté VM).
 
+### `Net` — sockets TCP/UDP **(ext)**
+
+Module builtin (ids 104–114, `src/net_glue.c`, sockets BSD : Winsock sous Windows,
+BSD natif sous Linux/macOS). Un socket est un simple `LONGINT` (0 = invalide).
+
+```oberon
+PROCEDURE TCPListen(port: INTEGER): LONGINT;      (* 0 = port éphémère ; écoute *)
+PROCEDURE TCPAccept(ls: LONGINT): LONGINT;         (* bloque jusqu'à connexion *)
+PROCEDURE TCPConnect(host: ARRAY OF CHAR; port: INTEGER): LONGINT;
+PROCEDURE UDPBind(port: INTEGER): LONGINT;
+PROCEDURE Send(s: LONGINT; VAR buf: ARRAY OF CHAR; len: INTEGER): LONGINT;   (* octets envoyés, -1 erreur *)
+PROCEDURE Recv(s: LONGINT; VAR buf: ARRAY OF CHAR; max: INTEGER): LONGINT;   (* 0 = fermé, -1 erreur *)
+PROCEDURE SendTo(s: LONGINT; VAR buf: ARRAY OF CHAR; len: INTEGER; host: ARRAY OF CHAR; port: INTEGER): LONGINT;
+PROCEDURE RecvFrom(s: LONGINT; VAR buf: ARRAY OF CHAR; max: INTEGER; VAR host: ARRAY OF CHAR; VAR port: INTEGER): LONGINT;
+PROCEDURE Close(s: LONGINT);
+PROCEDURE SetTimeout(s: LONGINT; ms: INTEGER): LONGINT;  (* timeout recv en ms, -1 = infini *)
+PROCEDURE GetPort(s: LONGINT): LONGINT;            (* port local effectif (utile après port 0) *)
+```
+
+`Send`/`Recv`/`SendTo` travaillent sur des `ARRAY OF CHAR` (un octet par cellule,
+comme `Files`). Pour des données structurées portables entre machines, utiliser
+le codec XDR pur Oberon [`lib/Xdr.Mod`](../lib/Xdr.Mod) (`PutInt/GetInt`,
+`PutLong/GetLong`, `PutReal/GetReal`, `PutBytes/GetBytes`, `PutString/GetString`,
+big-endian + alignement 4 octets, RFC 4506). Voir `examples/NetDemo.Mod` (boucle
+de rappel 127.0.0.1 en UDP et TCP, déterministe).
+
 ### `SYSTEM` — interface bas niveau avec l'OS **(ext)**
 
 ```oberon
@@ -370,6 +396,7 @@ le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances
 - Pointeurs vers tableaux **(ext)** : `VAR p: POINTER TO ARRAY 100 OF INTEGER` (ou `POINTER TO` un type tableau nommé) ; `NEW(p)` alloue, `p[i]` indexe (déréférencement implicite), `LEN(p, 0)` marche, et `p` est accepté comme argument (valeur ou `VAR`) là où un `ARRAY OF T` ouvert est attendu. `DISPOSE(p)` libère et met `p := NIL`.
 11. **Types procéduraux / variables procédurales + closures (ext)** : `TYPE P = PROCEDURE (x: INTEGER): INTEGER; VAR f: P;` — `f := MaProc;`, `f(3)`, `f = NIL`, passage en argument, `RETURN MaProc`. Opcodes `OP_PROCVAL` (88, **3 opérandes u32** : lmod, proc, steps) / `OP_CALLP` (89) ; valeur simple = cellule taguée `0x03` [gid 8 bits][proc 32 bits], closure = objet heap `CLOSURE_TAG` (snapshot des frames capturées + réécriture au retour). C'est la base du **threaded code** de la VM en Oberon.
 12. **Casts bit-à-bit (ext)** : `PROCV(x: LONGINT): PROCEDURE()` et `PROCC(p: PROCEDURE()): LONGINT` — identités sans code émis, utiles pour stocker des valeurs procédurales dans des `ARRAY OF LONGINT` (threaded code de `VM.Mod`).
+13. **Module `Net` (sockets TCP/UDP, ext)** : voir section 6 ci-dessus ; codec XDR pur Oberon dans `lib/Xdr.Mod`. Fonctionne dans les 3 strates (VM C, `VM.Mod`, natif transpilé C) et sous Windows/Linux (Winsock vs BSD).
 
 ## 9. Limitations connues (v1)
 
@@ -392,7 +419,7 @@ le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances
 - Types procéduraux : l'appel indirect `f(args)` n'est reconnu que sur un identificateur
   simple (pas sur `a[i](...)` ou `r.f(...)`). Les closures récursives avec état muté capturé
   voient l'état de la capture au début de l'appel externe (pas d'entrelacement de réécriture).
-- Modules importés : pour `IMPORT M` depuis un fichier situé dans le répertoire `D`, on cherche dans l'ordre `D/M.obc`, `D/M.Mod`, puis `D/../lib/…`, puis `D/../../lib/…` (le `lib/` de la racine du projet). Si seul `M.Mod` est trouvé, il est compilé à la volée en `M.obc` à côté du source. Même recherche côté exécution (`obvm`, `ob2c`, `VM.Mod`). Voir `lib/` (`MathLib`, `Strings`).
+- Modules importés : pour `IMPORT M` depuis un fichier situé dans le répertoire `D`, on cherche dans l'ordre `D/M.obc`, `D/M.Mod`, puis `D/../lib/…`, puis `D/../../lib/…` (le `lib/` de la racine du projet). Si seul `M.Mod` est trouvé, il est compilé à la volée en `M.obc` à côté du source. Même recherche côté exécution (`obvm`, `ob2c`, `VM.Mod`). Voir `lib/` (`MathLib`, `Strings`, `Sqlite`, `Xdr`).
 
 ## 10. Exemple complet
 
