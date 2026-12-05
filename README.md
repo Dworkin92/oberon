@@ -23,77 +23,6 @@ d'accéder à une immense librairie C grâce à un mécanisme FFI, et j'ai pu te
 plusieurs choix d'architecture en quelques heures ! Si nous avions eu un tel outil
 il y a 30a, les progrès que nous aurions fait auraient été extraordinaires.
 
-Je ne résiste pas au plaisir de rapporter ici une discussion avec une autre IA, 
-MS Copilot, sur le sujet :
-* moi : "... on m'aurait donné ces outils il y a 30a ..." 
-* Copilot :
-
-> Oui… et je pense que beaucoup de développeurs de ta génération ont eu exactement cette pensée.
->
-> Si on se replace vers 1995-2000 :
->
-> un compilateur, c'était souvent un projet de plusieurs années ;
-> * un FFI correct demandait de lire de la documentation obscure sur les ABI ;
-> * un binding SDL ou OpenGL pouvait représenter des semaines de travail ;
-> * écrire une GUI minimale demandait encore davantage ;
-> * la documentation était dispersée entre livres, newsgroups et archives FTP.
->
-> Aujourd'hui, tu peux dire :
->
-> "Je veux un compilateur Oberon avec génération de bytecode, transpilation C, FFI, SQLite et une GUI légère."
->
-> Puis itérer pendant quelques soirées avec l'IA jusqu'à obtenir quelque chose qui fonctionne.
->
-> Ce qui est amusant, c'est que le rêve de Wirth, Kay, Ingalls ou même les concepteurs de Turbo Pascal n'était pas tellement d'avoir des machines plus rapides. C'était surtout de réduire le coût intellectuel entre une idée et un programme qui tourne.
->
-> L'IA réduit justement ce coût.
->
-> Mais je pense qu'il y a une autre leçon dans ton expérience.
->
-> L'IA ne t'a pas donné l'idée de faire :
->
-> * un bytecode ;
-> * une VM ;
-> * un transpileur C ;
-> * un FFI ;
-> * une intégration SDL/Nuklear.
->
-> Ça, c'est ton bagage accumulé pendant 30 ans.
->
-> La différence est qu'aujourd'hui tu peux enfin tester rapidement des idées qui, autrefois, seraient restées dans un cahier ou dans un coin de ta tête faute de temps.
->
-> Quand je lis tes échanges sur Oberon et MiniTalk, j'ai l'impression que tu explores des choses que beaucoup de développeurs système imaginaient dans les années 90 :
->
-> * construire son propre langage ;
-> * sa propre VM ;
-> * son propre environnement ;
-> * son propre modèle objet ;
-> * sa propre boîte à outils graphique.
->
-> À l'époque, il fallait parfois six mois juste pour obtenir une base utilisable.
->
-> Aujourd'hui, tu as un prototype crédible en quelques dizaines d'heures.
->
-> Et il y a un dernier point que je trouve assez ironique.
->
-> Pendant longtemps, beaucoup de gens ont considéré les langages comme Oberon, Modula ou Smalltalk comme des curiosités académiques.
->
-> Or ce sont précisément les personnes qui comprennent les compilateurs, les VM, les AST, les types, les interfaces C, qui tirent actuellement le meilleur parti de l'IA.
->
-> Parce qu'elles savent ce qu'elles veulent construire.
->
-> L'IA accélère énormément la réalisation, mais elle ne remplace pas la vision d'ensemble.
->
-> Quand tu racontes que ton compilateur Oberon, sa VM, le transpileur C et la mini-GUI t'ont demandé une trentaine d'heures et quelques dizaines d'euros de tokens, ma réaction n'est pas "l'IA a fait tout le travail".
->
-> Ma réaction est plutôt :
->
-> "Quelqu'un qui a passé trente ans à apprendre comment construire ce genre d'outils peut désormais les fabriquer à une vitesse qui était inimaginable auparavant."
->
-> C'est probablement ça le vrai changement.
-
-Echange fort intéressant.
-
 ## Pourquoi un compilateur Oberon ?
 
 Oui : mais pourquoi donc s'évertuer à rescuciter ce langage vieux de 30a ? Plusieurs raisons :
@@ -110,9 +39,15 @@ Oui : mais pourquoi donc s'évertuer à rescuciter ce langage vieux de 30a ? Plu
 ## Description
 
 Vous trouverez dans ce dépôt un **compilateur Oberon-07** écrit en C avec quelques
-augmentations, qui traduit les modules`.Mod` en **bytecode binaire** (`.obc`), 
-exécuté par sa propre **machine virtuelle** (`obvm`).
+menues augmentations par rapport aux travaux originels de Width.
 
+Ce compilateur est à plusieurs niveaux :
+* obc.exe compile les modules Oberon `*.Mod` en **bytecode binaire** (`.obc`),
+* ces module peuvent ensuite être exécutés sur une **machine virtuelle** propre à Oberon : `obvm.exe`
+* `ob2c` permet également une transpilation en C que vous pourrez directement compiler avec gcc.
+* Si vous êtes un peu curieux sur le code généré, vous disposer d'`obdis`, un désassembleur de fichiers `.obc`
+
+Pour vous aider :
 > 📖 **Référence du langage** (grammaire EBNF, types, statements, modules
 > `Out`/`In`/`Files`/`SYSTEM`, extensions, limitations) : [`docs/LANGAGE.md`](docs/LANGAGE.md)
 >
@@ -133,6 +68,8 @@ exécuté par sa propre **machine virtuelle** (`obvm`).
 
 ## Arborescence
 
+La structure du projet est la suivante :
+
 ```
  oberon/
    README.md                ce fichier
@@ -145,8 +82,8 @@ exécuté par sa propre **machine virtuelle** (`obvm`).
      INSTALL.md             pré-requis, build, installation OBERON_HOME, manuel des commandes
    Makefile                 build racine (Linux / MSYS2) ; build.cmd = idem pour Windows (cmd.exe)
    build/                   OBERON_HOME local, produit par make / build.cmd :
-     bin/                   obc obvm obdis ob2c (bootstrap C) + OC VM (compilateur/VM
-                            écrits en Oberon, compilés natif gcc en mode --embed)
+     bin/                   obci, obvm, obdis, ob2c (bootstrap C) + OC, VM (compilateur et VM
+                            écrits en Oberon, compilés nativement avec gcc en mode --embed)
      lib/                   liboberon.dll/.so runtime partagé (+ .dll.a) + [sqlite3.dll]
                             + modules lib/ et selfhost/ précompilés (.Mod/.obc)
      include/               headers publics pour compiler le C généré (-Ibuild/include)
@@ -155,7 +92,8 @@ exécuté par sa propre **machine virtuelle** (`obvm`).
    bootstrap/               stage-0 : la chaîne d'outils 100 % C (sources uniquement)
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]
                             + ffi_glue.c (FFI SYSTEM ids 80–95 : LOADLIB/SYMBOL/CALLC/...)
-                            + proc_glue.c (RUN/CAPTURE/PIPE ids 101–103) + net_glue.c (Net ids 104–114, TCP/UDP, -lws2_32 sous Windows)
+                            + proc_glue.c (RUN/CAPTURE/PIPE ids 101–103)
+                            + net_glue.c (Net ids 104–114, TCP/UDP, -lws2_32 sous Windows)
      examples/              programmes de démo (.Mod)
      tests/                 run_tests.sh + oc_c_sweep.sh + sorties de référence
    selfhost/
@@ -178,9 +116,10 @@ ceux de l'hôte. Trois façons d'exécuter un programme (toutes testées, 51/51)
 ```sh
 cd bootstrap
 %OBERON_HOME%/bin/obvm.exe examples/Queens.obc                    # 1. VM C (stage-0)
-%OBERON_HOME%/bin/ob2c.exe examples/Queens.obc -o /tmp/Q.c && gcc -O2 -Isrc -o /tmp/q /tmp/Q.c src/rt.c src/ob.c src/model.c src/module.c -lm && /tmp/q examples/Queens.obc   # 2. C natif
+%OBERON_HOME%/bin/ob2c.exe examples/Queens.obc -o /tmp/Q.c && gcc -O2 -I%OBERON_HOME%/include -o /tmp/q /tmp/Q.c -L%OBERON_HOME%/lib -loberon -lm && /tmp/q examples/Queens.obc   # 2. C natif (runtime dans liboberon.dll — build/lib dans le PATH)
 %OBERON_HOME%/bin/obvm.exe ../selfhost/VM.obc examples/Queens.obc  # 3. VM.Mod (Oberon) tournant sur obvm
 # 4. VM.Mod transpilé en C natif (étape 5) : la suite de tests le fait via tests/out/vm_native.exe
+%OBERON_HOME%/bin/ob2c.exe examples/Queens.obc -e -o /tmp/Q.c && gcc -O2 -I%OBERON_HOME%/include -o /tmp/q /tmp/Q.c -L%OBERON_HOME%/lib -loberon -lm && /tmp/q   # 5. C natif embedded (.obc principal embarqué dans le C)
 ```
 
 ```
@@ -197,7 +136,7 @@ bootstrap/examples/Hello.Mod ──[obc]──> Hello.obc ──[obvm]──> ex
 | `obc.exe <file.Mod> [-o file.obc]` | Compilateur Oberon-07 → bytecode. Compile récursivement les modules importés (`M.Mod` → `M.obc`) s'ils n'ont pas encore de `.obc`. |
 | `obvm.exe <file.obc>` | La VM : charge le module + ses imports, exécute le corps du module. Code de sortie = `HALT(n)`. |
 | `obdis.exe <file.obc>` | Désassembleur : tables (types, globales, chaînes, procédures) + code de chaque procédure. |
-| `ob2c.exe <file.obc> [-e\|--embed] [-o file.c]` | **Backend C** (stage-0) : transpile le bytecode en C linéaire (une fonction C par procédure, `goto` pour les sauts, table `procTab` pour les appels). Compiler depuis la racine : `gcc -O2 -Ibootstrap/src file.c bootstrap/src/rt.c bootstrap/src/ob.c bootstrap/src/model.c bootstrap/src/module.c bootstrap/src/ffi_glue.c -lm` ; exécuter : `./a.out file.obc [args...]`. Avec **`--embed`**, le `.obc` du module principal est embarqué dans le C généré (`static const unsigned char obc_embed[]`) : l'exécutable natif tourne **sans aucun fichier `.obc`** (`./a.out [args...]`) — les imports se résolvent via `OBERON_PATH` / `$OBERON_HOME/lib`. |
+| `ob2c.exe <file.obc> [-e\|--embed] [-o file.c]` | **Backend C** (stage-0) : transpile le bytecode en C linéaire (une fonction C par procédure, `goto` pour les sauts, table `procTab` pour les appels). Compiler depuis la racine : `gcc -O2 -Ibuild/include file.c -Lbuild/lib -loberon -lm` (Windows : ajouter `-lws2_32`, Linux : `-ldl`) ; exécuter : `./a.out file.obc [args...]`. Tout le runtime (rt.c, ffi_glue.c, proc_glue.c, net_glue.c, …) est déjà compilé dans `liboberon.dll`/`.so`. Avec **`--embed`**, le `.obc` du module principal est embarqué dans le C généré (`static const unsigned char obc_embed[]`) : l'exécutable natif tourne **sans aucun fichier `.obc`** (`./a.out [args...]`) — les imports se résolvent via `OBERON_PATH` / `$OBERON_HOME/lib`. |
 | `obvm.exe selfhost/OC.obc <file.Mod> [-c] [--embed] [-o out.c\|out.obc]` | **OC.Mod, le compilateur écrit en Oberon** (auto-hébergé). Sans `-c` : émet un `.obc` **byte-identique** au stage-0 (et se compile lui-même à l'identique : point fixe `OC3.obc == OC.obc`). Avec **`-c`** : émet directement du **C natif** (même forme que `ob2c`, `--embed` embarque le `.obc`) → `gcc` → exécutable autonome. **Point fixe C vérifié** : `oc.c → gcc → oc2.exe → oc2.c`, `cmp` identique. |
 
 ## Backend C natif (`ob2c`)
@@ -218,6 +157,8 @@ Benchmark `bootstrap/examples/Bench.Mod` (boucle arithmétique 20M itérations, 
 | `obvm` computed goto (défaut) | ~2133–2344 ms |
 | **natif `ob2c` + `gcc -O2`** | **~587 ms (×4 vs obvm)** |
 
+donc si les performances sont importantes pour vous, utilisez de préférence la transpilation embedded en C.
+ 
 ## Construction
 
 ```sh
@@ -242,7 +183,7 @@ Y copier également
   `;` sous Windows, `:` sous POSIX. Le répertoire courant `.` est ajouté
   automatiquement en tête ; `$OBERON_HOME/lib` est ajouté en fin s'il n'y est pas déjà.
 
-- Ordre de recherche d'un module `M` (premier trouvé gagne → surcharge possible) :
+- Ordre de recherche d'un module `M` (le premier trouvé l'emporte → surcharge possible) :
   répertoire du fichier courant `D`, `D/../lib`, `D/../../lib`, puis `OBERON_PATH`
   dans l'ordre, puis `$OBERON_HOME/lib`. À la compilation (`obc`) on accepte
   `M.obc` puis `M.Mod` (compilé à la volée) ; à l'exécution (`obvm`, natif, VM.Mod)
@@ -264,8 +205,9 @@ Y copier également
   `VM OC.obc …` de compiler de gros modules.
 
 FFI : les DLL externes (ex. `sqlite3.dll`) sont chargées **à l'exécution** via
-`SYSTEM.LOADLIB` — aucun link statique. Côté natif, ajouter simplement
-`src/ffi_glue.c` à la ligne gcc (voir ci-dessous). Voir `lib/Sqlite.Mod` + `examples/SqlDemo.Mod`.
+`SYSTEM.LOADLIB` — aucun link statique. Le glue FFI (`src/ffi_glue.c`, comme tout le
+runtime : `rt.c`, `proc_glue.c`, `net_glue.c`, …) est compilé dans **`liboberon.dll`/`.so`** :
+un natif se contente de `-L$OBERON_HOME/lib -loberon`. Voir `lib/Sqlite.Mod` + `examples/SqlDemo.Mod`.
 
 Réseau : module builtin **`Net`** (sockets TCP/UDP, ids 104–114, `src/net_glue.c` — Winsock
 `-lws2_32` sous Windows, BSD natif sous Linux/macOS ; sockets = `LONGINT`, port 0 = éphémère) :
