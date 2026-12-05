@@ -100,3 +100,9 @@
 - [x] ffi_glue.c POSIX validée (dlopen libsqlite3.so.0, SqlDemo OK)
 - [x] proc_glue.c POSIX validée (fork/dup2/sh -c, ProcRun OK)
 - [ ] Optionnel : WSL2 + `apt install libsdl2-dev` pour préparer le projet `oberon-gui`
+
+## 🌀 Concurrence / coroutines — décision en attente (05/12, après relecture de Ben-Ari « Principles of Concurrent Programming »)
+
+- Modèles évalués : (1) coroutines coopératives `Cor.Transfer` — déterministes, sans verrous, idéales pour les exemples pédagogiques et les tests reproductibles (exemples drafted : philosophes avec arbitre, pipeline lecteur→milieu→afficheur sur fichier) ; (2) green threads préemptifs (switch toutes les K instructions dans `vmRun`) — mono-thread mais entrelacement non déterministe ; (3) vrais threads OS.
+- Option 3 « threads partageant le tas » = lourd (VM réentrant + mutex + free-list sûre). Variante légère retenue si besoin : **un thread OS = une instance VM indépendante**, communication via `Net` (sockets) ou `SYSTEM.PIPE` — aucun changement de la boucle d'interprétation, juste un trampoline `SYSTEM.THREADCREATE` dans le runtime. Niveau au-dessus déjà dispo : `SYSTEM.RUN/CAPTURE/PIPE` (processus OS).
+- Exemples de programmes rédigés en réflexion (voir journal.md 05/12) : `Dining.Mod` (5 philosophes + butler round-robin) et `Pipeline.Mod` (reader ch-1 → middle ch+1 → writer affiche).
