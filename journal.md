@@ -342,3 +342,14 @@ Union/diff/intersection/IN = une seule opération bit-à-bit (vm.c `& 0xFFFFFFFF
 range check 0..31 ; idem VM.Mod). Pour plus de 32 éléments plus tard : `lib/BigSet.Mod`
 (bitset sur ARRAY OF LONGINT) + bibliothèque de structures (listes, piles, files,
 hash map) en pur Oberon — ajouté au TODO.md.
+
+## 06/12/2026 — design GC précis à refs taguées (docs/GC.md)
+
+Constat : pas de GC aujourd'hui (free-list + DISPOSE manuel, cycles de pointeurs fuient,
+tas croissant ×2). Option retenue : refs taguées partout (cellule = MK_HEAP_ADDR(idx),
+NIL=0, format .obc inchangé) + mark-sweep précis tracant via les descripteurs de types
+(records : rtTag -> champs ; tableaux : header gagne un typeIdx). Racines = stack,
+frames (+cref closures), globals, strRefs. Déclenchement à l'alloc, croissance ×2 en
+dernier recours. Phases : 1) strate C, 2) VM.Mod en Oberon pur, 3) rien côté OC.Mod.
+Tests prévus : GcStress (cycles sans DISPOSE), non-régression 8 phases, DISPOSE+GC mixte.
+Option filet : GC conservateur (phase 0) sans changement de représentation.
