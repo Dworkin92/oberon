@@ -39,13 +39,13 @@ Oui : mais pourquoi donc s'évertuer à rescuciter ce langage vieux de 30a ? Plu
 ## Description
 
 Vous trouverez dans ce dépôt un **compilateur Oberon-07** écrit en C avec quelques
-menues augmentations par rapport aux travaux originels de Width.
+augmentations par rapport aux travaux originels de Width.
 
 Ce compilateur est à plusieurs niveaux :
 * obc.exe compile les modules Oberon `*.Mod` en **bytecode binaire** (`.obc`),
-* ces module peuvent ensuite être exécutés sur une **machine virtuelle** propre à Oberon : `obvm.exe`
-* `ob2c` permet également une transpilation en C que vous pourrez directement compiler avec gcc.
-* Si vous êtes un peu curieux sur le code généré, vous disposer d'`obdis`, un désassembleur de fichiers `.obc`
+* ces modules peuvent ensuite être exécutés sur une **machine virtuelle** propre à Oberon : `obvm.exe`
+* `ob2c` permet également une transpilation en C des modules `.obc` que vous pourrez directement compiler avec gcc.
+* Si vous êtes un peu curieux sur le bytecode généré, la commande `obdis` permet d'en faire le désassemblage
 
 Pour vous aider :
 > 📖 **Référence du langage** (grammaire EBNF, types, statements, modules
@@ -97,8 +97,8 @@ La structure du projet est la suivante :
      examples/              programmes de démo (.Mod)
      tests/                 run_tests.sh + oc_c_sweep.sh + sorties de référence
    selfhost/
-     OC.Mod                 le compilateur Oberon, compilé par bootstrap/obc
-     VM.Mod                 la VM écrite en Oberon (étape 4), compilée par bootstrap/obc
+     OC.Mod                 le compilateur Oberon écrit en Oberon, compilé par bootstrap/obc
+     VM.Mod                 la VM écrite en Oberon, compilée par bootstrap/obc
 ```
 
 Actuellement, aussi bien le bootstrap que le module de compilationi auto-hébergé, produisent
@@ -111,14 +111,17 @@ le bootstrap
 La machine virtuelle est réécrite **en Oberon** (`selfhost/VM.Mod`, ~700 lignes) :
 elle lit un `.obc`, reconstruit modules/tas/pile/frames et interprète le bytecode,
 avec les builtins guest (`Out`/`In`/`Files`/`SYSTEM`) réimplémentés en Oberon via
-ceux de l'hôte. Trois façons d'exécuter un programme (toutes testées, 51/51) :
+ceux de l'hôte. Plusieurs façons d'exécuter un programme (toutes testées, 51/51) :
 
 ```sh
 cd bootstrap
-%OBERON_HOME%/bin/obvm.exe examples/Queens.obc                    # 1. VM C (stage-0)
-%OBERON_HOME%/bin/ob2c.exe examples/Queens.obc -o /tmp/Q.c && gcc -O2 -I%OBERON_HOME%/include -o /tmp/q /tmp/Q.c -L%OBERON_HOME%/lib -loberon -lm && /tmp/q examples/Queens.obc   # 2. C natif (runtime dans liboberon.dll — build/lib dans le PATH)
-%OBERON_HOME%/bin/obvm.exe ../selfhost/VM.obc examples/Queens.obc  # 3. VM.Mod (Oberon) tournant sur obvm
-# 4. VM.Mod transpilé en C natif (étape 5) : la suite de tests le fait via tests/out/vm_native.exe
+%OBERON_HOME%/bin/obvm.exe examples/Queens.obc                    # 1. appel direct de la VM C
+
+%OBERON_HOME%/bin/ob2c.exe examples/Queens.obc -o /tmp/Q.c && gcc -O2 -I%OBERON_HOME%/include -o /tmp/q /tmp/Q.c -L%OBERON_HOME%/lib -loberon -lm && /tmp/q examples/Queens.obc   # 2. transforme le bytecode en C natif puis le compile avec gcc (runtime dans liboberon.dll — build/lib dans le PATH). on a toujours besoin du bytecode pour le layout des structures.
+
+%OBERON_HOME%/bin/VM.exe examples/Queens.obc  # 3. VM.Mod (Oberon) transpilée faisant tourner le bytecode
+
+# 4. VM.Mod transpilé en C natif : la suite de tests le fait via tests/out/vm_native.exe
 %OBERON_HOME%/bin/ob2c.exe examples/Queens.obc -e -o /tmp/Q.c && gcc -O2 -I%OBERON_HOME%/include -o /tmp/q /tmp/Q.c -L%OBERON_HOME%/lib -loberon -lm && /tmp/q   # 5. C natif embedded (.obc principal embarqué dans le C)
 ```
 
@@ -144,7 +147,7 @@ bootstrap/examples/Hello.Mod ──[obc]──> Hello.obc ──[obvm]──> ex
 `ob2c` déroule chaque procédure du `.obc` en **C linéaire** (pile explicite,
 `goto L<n>` pour les sauts) ; le `main` généré charge le `.obc` via le runtime
 partagé (`rt.c`, parseur mémoire `loadModuleMem`) puis appelle directement la
-procédure corps du module — il n'y a plus de boucle d'interprétation des bytecode.
+procédure corps du module — il n'y a plus de boucle d'interprétation des bytecodes.
 La suite de tests valide les deux chemins (`PASS` = VM, `PASS-C` = natif gcc,
 `PASS-EMBED` = natif avec `.obc` embarqué tournant sans fichier) :
 **voir `tests/run_tests.sh>**.
