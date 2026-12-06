@@ -3,7 +3,7 @@
 > **Règle d'or** : mettre ce fichier à jour à chaque fin de session (état, tests, prochaine étape).
 > Tout l'état du projet vit dans le dépôt ; une nouvelle session repart d'ici.
 
-## État actuel (05/12/2026 — vérifié) : **386/386** (run_tests.sh complet, Windows) ; Net/Xdr ajoutés le 05/12 → 33 exemples dans TESTS_LIST. Build/ à la racine (make / build.cmd), OC+VM, FFI portable, SYSTEM.ADR/GET/PUT/VAL (96–99), sous-processus (101–103), **module builtin `Net` TCP/UDP (104–114, `src/net_glue.c`) + `lib/Xdr.Mod` (XDR pur Oberon)**
+## État actuel (06/12/2026 — vérifié) : **389/389** (GC mark-sweep précis en place, voir docs/GC.md §9) (run_tests.sh complet, Windows) ; Net/Xdr ajoutés le 05/12 → 33 exemples dans TESTS_LIST. Build/ à la racine (make / build.cmd), OC+VM, FFI portable, SYSTEM.ADR/GET/PUT/VAL (96–99), sous-processus (101–103), **module builtin `Net` TCP/UDP (104–114, `src/net_glue.c`) + `lib/Xdr.Mod` (XDR pur Oberon)**
 
 Chaîne complète **compilateur Oberon-07 → bytecode `.obc` → VM maison**, stage-0 en C,
 plus VM réécrite en Oberon **en threaded code**, et **auto-hébergement atteint** :
@@ -70,7 +70,7 @@ make                                # Linux/MSYS2 (Makefile racine) ; sous Windo
                                     # -> build/bin/{obc,obvm,obdis,ob2c,OC,VM} + build/lib + build/include
                                     # build/lib/liboberon.dll : penser à ajouter build/lib au PATH (Windows)
 cd bootstrap
-./tests/run_tests.sh                # 386/386 attendu (05/12) ; « passed: 386  failed: 0 » (lent : arrière-plan)
+./tests/run_tests.sh                # 389/389 attendu (06/12) ; « passed: 389  failed: 0 » (lent : arrière-plan)
 ../build/bin/obc examples/Hello.Mod        # compile (.obc à côté du .Mod ; imports compilés aussi)
 ../build/bin/obvm examples/Hello.obc       # exécute sur la VM C
 ../build/bin/obdis examples/Hello.obc      # désassemble
@@ -141,7 +141,7 @@ superinstruction `OP_JUMPTABLE` pour les `CASE` denses.
 
 `obvm OC.obc X.Mod -c [-e|--embed] -o X.c` → `gcc -O2 -I../build/include X.c -L../build/lib -loberon -lm -lws2_32` (depuis `bootstrap/` ; tout le runtime, y compris ffi_glue.c, est dans `liboberon`).
 **Point fixe C vérifié** : `obvm OC.obc OC.Mod -c -o OC.c` → gcc → `oc2.exe` → `oc2.exe OC.obc OC.Mod -c -o OC.c` → `cmp` identique ; oc2 recompile Primes byte-identique. Phase `PASS-OCC` dans run_tests.sh (31 exemples). `--embed` OC fonctionne (exe autonome sans .obc).
-Reste optionnel : superinstructions côté VM.Mod. ✅ **01/12 : `SYSTEM.ADR/GET/PUT/VAL` faits** (builtins 96–98 + cas spécial parser VAL, marker `Type.anyType`, test `SysAdr.Mod`, docs FFI.md §3.6). ✅ **05/12 : module builtin `Net` TCP/UDP (ids 104–114, `net_glue.c`) + `lib/Xdr.Mod` (XDR RFC 4506 pur Oberon) + `examples/NetDemo.Mod` (loopback déterministe) — 386/386 sous Windows, WSL2 en cours de validation**. Prochaine grosse étape : GUI dans le dépôt séparé `oberon-gui` (SDL2 + Nuklear, `lib/Gui.Mod` pur Oberon via FFI) ; puis protocoles wire SGBDR purs Oberon sur `Net` (`lib/Pg.Mod`, `lib/MariaDB.Mod`, voir TODO.md).
+Reste optionnel : superinstructions côté VM.Mod. ✅ **01/12 : `SYSTEM.ADR/GET/PUT/VAL` faits** (builtins 96–98 + cas spécial parser VAL, marker `Type.anyType`, test `SysAdr.Mod`, docs FFI.md §3.6). ✅ **05/12 : module builtin `Net` TCP/UDP (ids 104–114, `net_glue.c`) + `lib/Xdr.Mod` (XDR RFC 4506 pur Oberon) + `examples/NetDemo.Mod` (loopback déterministe) — 389/389 sous Windows (06/12, GC précis), WSL2 en cours de validation**. Prochaine grosse étape : GUI dans le dépôt séparé `oberon-gui` (SDL2 + Nuklear, `lib/Gui.Mod` pur Oberon via FFI) ; puis protocoles wire SGBDR purs Oberon sur `Net` (`lib/Pg.Mod`, `lib/MariaDB.Mod`, voir TODO.md).
 
 Pièges OC.Mod (ne pas régresser) : **jamais de champ tableau inline de record (t.name) passé
 en param open array** — les `name` sont des `StrRef = POINTER TO ARRAY … OF CHAR` ; `&`/`OR`

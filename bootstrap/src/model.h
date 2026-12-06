@@ -42,6 +42,7 @@ struct Type {
   int nparams;
   Type *result;         /* NULL for non-function procedure types */
   int visited;     /* internal: stamp == gTypeStamp when registered for the current writeModule */
+  int gtype;       /* GC (06/12): global runtime type id, assigned at load; stored in array headers */
 };
 
 /* Object classes */

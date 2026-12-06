@@ -144,7 +144,7 @@ static void refToCStr(VM *vm, Cell ref, char *buf, int max) {
     ref = HEAP_IDX(ref);
     int ndim = (int)-vm->heap[ref];
     int total = (int)vm->heap[ref + ndim + 1];
-    int hdr = ndim + 2;
+    int hdr = ndim + 3;
     for (int i = 0; i < total && n < max - 1; i++) {
       Cell c = vm->heap[ref + hdr + i];
       if (c == 0) break;
@@ -160,7 +160,7 @@ static void cStrToRef(VM *vm, Cell slotAddr, const char *s) {
   if (!ref) return;
   int ndim = (int)-vm->heap[ref];
   int total = (int)vm->heap[ref + ndim + 1];
-  int hdr = ndim + 2;
+  int hdr = ndim + 3;
   int n = s ? (int)strlen(s) : 0;
   if (n > total - 1) n = total - 1;
   for (int i = 0; i < n; i++) vm->heap[ref + hdr + i] = (unsigned char)s[i];

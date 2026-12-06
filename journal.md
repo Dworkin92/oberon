@@ -365,3 +365,27 @@ rtDispose strip, rtProcVal closure taguée, builtins 3/8/23/25/26/27/48/102/103)
 ffi_glue.c (refToCStr/cStrToRef), ob2c.c (émission C idem), OC.Mod (émetteur C idem).
 `strRefs` reste brut (tagué au push par CONST_S). Le format .obc ne change pas.
 Tests : run complet 386/386 (les 8 phases, y compris VM.Mod/OC natifs).
+
+## 06/12/2026 — GC phase 1 (B+C) : mark-sweep précis, 389/389
+
+- **Stage B** : header tableau `[-ndim, dims…, cells, gtype, data…]` (hdr = ndim+3) partout
+  dans la strate C + émetteurs (rt.c, vm.c, ffi_glue.c, ob2c.c, parser.c, OC.Mod) ;
+  `Type.gtype`, `gTypes[]`, `gTagType[]` (tags record globalement uniques) dans rt.c ;
+  **VM.Mod porté au même layout** (hdr ndim+3 + cellule gtype placeholder) — sinon le
+  compilateur émet des offsets d'en-tête nd+3 que la VM guest lisait en nd+2.
+- **Stage C** : `vmGC()` mark-sweep dans rt.c ; racines = stack[0..sp), frames[].cref,
+  globals de chaque module, strRefs ; trace via gtype (tableaux) / gTagType (records) /
+  scan brut (closures) ; `SYSTEM.GC` = builtin 115 (retourne heapUsed) dans les 3 strates.
+  Déclenchement dans heapAlloc : findFree → vmGC → findFree → grow×2.
+- **Bugs corrigés** (détails docs/GC.md §9) : `fileAlloc` retournait `int` (tronquait le
+  tag 0x02 → FileDesc de OCS.f non racine → libéré → parse cassé) ; `findFree` prend
+  parfois le bloc entier (reste < 4) mais le header objet reste en n → balayage du sweep
+  désaligné → table latérale **`vm->blkSize[]`** (vraie taille de bloc) ; trace tableaux
+  `gt > 0` excluait gtype 0 → `gt >= 0` ; realloc gTypes/gTagType/vmTagBase zeroés.
+- **Tests** : `examples/GcStress.Mod` + `tests/expected/GcStress.txt` + `PASS-GC` dans
+  run_tests.sh (heapUsed=91 stable sur 200k allocs cycliques) ; HeapGrow.txt maj
+  (cap1=401074, le GC libère avant de croître) ; OCS.obc copié dans build/lib (build.cmd
+  le fait, le build rapide qb4.sh aussi désormais).
+- Suite complète : **passed: 389 failed: 0** (32 exemples × 8 phases + PASS-OC byte-cmp +
+  PASS-GC). OC.exe/VM.exe natifs reconstruits (OC.exe byte-identique au stage-0).
+- Phase 2 (GC en Oberon pur dans VM.Mod) : reste à faire.

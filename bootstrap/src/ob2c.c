@@ -291,7 +291,7 @@ static void emitProc(int gid, int pidx, LProc *lp) {
           "    if (tag >= 0) vmRuntimeError(vm, \"indexing non-array\");\n"
           "    int ndim = (int)-tag; Cell total = vm->heap[r + ndim + 1];\n"
           "    if (acc < 0 || acc >= total) vmRuntimeError(vm, \"index out of range\");\n"
-          "    push(vm, MK_HEAP_ADDR(r + ndim + 2 + acc)); }\n");
+          "    push(vm, MK_HEAP_ADDR(r + ndim + 3 + acc)); }\n");
         break;
       case OP_LEN: {
         a = rd32(c, &pc);
@@ -330,7 +330,7 @@ static void emitProc(int gid, int pidx, LProc *lp) {
           "    int snd = (int)-vm->heap[sr]; int dnd = (int)-vm->heap[dr];\n"
           "    int stot = (int)vm->heap[sr + snd + 1]; int dtot = (int)vm->heap[dr + dnd + 1];\n"
           "    int nn = stot < dtot ? stot : dtot;\n"
-          "    int shdr = snd + 2, dhdr = dnd + 2;\n"
+          "    int shdr = snd + 3, dhdr = dnd + 3;\n"
           "    for (int i = 0; i < nn; i++) vm->heap[dr + dhdr + i] = vm->heap[sr + shdr + i]; }\n");
         break;
       case OP_AADD: E("  { Cell b = pop(vm), a = pop(vm); push(vm, a + b); }\n"); break;

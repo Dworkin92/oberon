@@ -72,6 +72,7 @@ CONST
   B_SYS_ADR = 96; B_SYS_GET = 97; B_SYS_PUT = 98; B_SYS_VAL = 99;  (* ADR/GET/PUT/VAL, report §9.6 *)
   B_SYS_HEAPCAP = 100;  (* capacity of the guest heap in cells *)
   B_PROC_RUN = 101; B_PROC_CAPTURE = 102; B_PROC_PIPE = 103;  (* subprocesses (proc_glue.c) *)
+  B_SYS_GC = 115;  (* SYSTEM.GC(): force collection, returns heapUsed (guest GC = phase 2) *)
   B_NET_LISTEN = 104; B_NET_ACCEPT = 105; B_NET_CONNECT = 106; B_NET_UDPBIND = 107;
   B_NET_SEND = 108; B_NET_RECV = 109; B_NET_SENDTO = 110; B_NET_RECVFROM = 111;
   B_NET_CLOSE = 112; B_NET_TIMEOUT = 113; B_NET_GETPORT = 114;  (* module Net (net_glue.c) *)
@@ -319,7 +320,7 @@ END ElemCells;
 
 PROCEDURE ObjSize(gid, t: INTEGER): INTEGER;
 BEGIN
-  IF tkind[gid, t] = TK_ARRAY THEN RETURN tndim[gid, t] + 2 + ttotal[gid, t] * ElemCells(gid, t) END;
+  IF tkind[gid, t] = TK_ARRAY THEN RETURN tndim[gid, t] + 3 + ttotal[gid, t] * ElemCells(gid, t) END;
   IF tkind[gid, t] = TK_RECORD THEN RETURN 2 + tpayload[gid, t] END;
   RETURN 0
 END;
@@ -328,10 +329,10 @@ PROCEDURE AllocArray(gid, t: INTEGER): INTEGER;
 VAR h, nd, tot, i: INTEGER;
 BEGIN
   nd := tndim[gid, t]; tot := ttotal[gid, t] * ElemCells(gid, t); (* header total = cell count *)
-  h := HeapAlloc(nd + 2 + tot);
+  h := HeapAlloc(nd + 3 + tot);
   heap[h] := -nd;
   FOR i := 0 TO nd-1 DO heap[h+1+i] := tdims[gid, t, i] END;
-  heap[h+nd+1] := tot;
+  heap[h+nd+1] := tot; heap[h+nd+2] := 0;  (* gtype placeholder, guest GC = phase 2 *)
   RETURN h
 END;
 
@@ -339,10 +340,10 @@ PROCEDURE AllocString(VAR s: ARRAY 256 OF CHAR): INTEGER;
 VAR h, i, len: INTEGER;
 BEGIN
   len := 0; WHILE s[len] # 0X DO INC(len) END;
-  h := HeapAlloc(3 + len + 1);
-  heap[h] := -1; heap[h+1] := len+1; heap[h+2] := len+1;
-  FOR i := 0 TO len-1 DO heap[h+3+i] := ORD(s[i]) END;
-  heap[h+3+len] := 0;
+  h := HeapAlloc(4 + len + 1);
+  heap[h] := -1; heap[h+1] := len+1; heap[h+2] := len+1; heap[h+3] := 0;  (* +3 = gtype cell, layout stage B *)
+  FOR i := 0 TO len-1 DO heap[h+4+i] := ORD(s[i]) END;
+  heap[h+4+len] := 0;
   RETURN h
 END;
 
@@ -384,8 +385,8 @@ BEGIN
     r := SYSTEM.L2I(ref);
     ndim := -SYSTEM.L2I(heap[r]); total := SYSTEM.L2I(heap[r+ndim+1]);
     i := 0;
-    WHILE (i < total) & (i < LEN(buf, 0) - 1) & (heap[r+ndim+2+i] # 0) DO
-      buf[i] := CHR(SYSTEM.L2I(heap[r+ndim+2+i])); INC(i)
+    WHILE (i < total) & (i < LEN(buf, 0) - 1) & (heap[r+ndim+3+i] # 0) DO
+      buf[i] := CHR(SYSTEM.L2I(heap[r+ndim+3+i])); INC(i)
     END;
     n := i
   END;
@@ -397,7 +398,7 @@ PROCEDURE CopyToGuest(VAR s: ARRAY OF CHAR; addr: LONGINT);
 VAR ref, ndim, total, hdr, n, i: INTEGER;
 BEGIN
   ref := SYSTEM.L2I(MemRead(addr));
-  ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+  ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+3;
   n := 0; WHILE s[n] # 0X DO INC(n) END;
   IF n > total - 1 THEN n := total - 1 END;
   FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(s[i]) END;
@@ -409,7 +410,7 @@ PROCEDURE RefToBuf(ref: LONGINT; VAR buf: ARRAY OF CHAR; n: INTEGER);
 VAR ndim, total, hdr, i, r: INTEGER;
 BEGIN
   r := SYSTEM.L2I(ref);
-  ndim := -SYSTEM.L2I(heap[r]); total := SYSTEM.L2I(heap[r+ndim+1]); hdr := ndim+2;
+  ndim := -SYSTEM.L2I(heap[r]); total := SYSTEM.L2I(heap[r+ndim+1]); hdr := ndim+3;
   IF n > total THEN n := total END;
   IF n > LEN(buf, 0) THEN n := LEN(buf, 0) END;
   FOR i := 0 TO n-1 DO buf[i] := CHR(SYSTEM.L2I(SYSTEM.BAND(heap[r+hdr+i], 255))) END
@@ -420,7 +421,7 @@ PROCEDURE BufToGuest(VAR buf: ARRAY OF CHAR; addr: LONGINT; n: INTEGER);
 VAR ref, ndim, total, hdr, i: INTEGER;
 BEGIN
   ref := SYSTEM.L2I(MemRead(addr));
-  ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+  ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+3;
   IF n > total THEN n := total END;
   FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(buf[i]) END
 END BufToGuest;
@@ -920,6 +921,7 @@ BEGIN
     40, 41, 42, 43, 44, 45, 46, 47, 49, 51, 52, 53, 54,
     80, 81, 82, 84, 86, 88, 90, 91, 92, 95, 96, 99, 100, 101, 102, 103: RETURN 1  (* + HEAPCAP, RUN/CAPTURE/PIPE *)
   | 104, 105, 106, 107, 108, 109, 110, 111, 113, 114: RETURN 1              (* Net with result *)
+  | 115: RETURN 1                                                       (* SYSTEM.GC: has result (nparams 0 = ELSE) *)
   ELSE RETURN 0
   END
 END;
@@ -943,8 +945,8 @@ BEGIN
        ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]);
        i := 0;
        WHILE i < total DO
-         IF heap[ref+ndim+2+i] = 0 THEN i := total
-         ELSE Out.Char(CHR(SYSTEM.L2I(heap[ref+ndim+2+i]))); INC(i) END
+         IF heap[ref+ndim+3+i] = 0 THEN i := total
+         ELSE Out.Char(CHR(SYSTEM.L2I(heap[ref+ndim+3+i]))); INC(i) END
        END
      END
   | 4: Out.Ln                                                                  (* Out.Ln *)
@@ -953,7 +955,7 @@ BEGIN
   | 7: In.Char(hc); MemWrite(stack[base], ORD(hc))                             (* In.Char *)
   | 8: In.Line(hb);                                                            (* In.Line *)
      ref := SYSTEM.L2I(MemRead(stack[base]));
-     ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+     ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+3;
      n := 0; WHILE hb[n] # 0X DO INC(n) END;
      IF n > total - 1 THEN n := total - 1 END;
      FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(hb[i]) END;
@@ -977,7 +979,7 @@ BEGIN
   | 25: h := FileHandle(stack[base]); ref := SYSTEM.L2I(stack[base+1]);        (* Files.Read *)
       len := SYSTEM.L2I(stack[base+2]); n := 0;
       IF (h # 0) & (ref # 0) THEN
-        ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+        ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+3;
         IF len > total THEN len := total END;
         i := 0;
         WHILE i < len DO
@@ -989,7 +991,7 @@ BEGIN
   | 26: h := FileHandle(stack[base]); ref := SYSTEM.L2I(stack[base+1]);        (* Files.Write *)
       len := SYSTEM.L2I(stack[base+2]);
       IF (h # 0) & (ref # 0) THEN
-        ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+        ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+3;
         IF len > total THEN len := total END;
         FOR i := 0 TO len-1 DO
           Files.WriteByte(fileTab[h-1], SYSTEM.L2I(SYSTEM.BAND(heap[ref+hdr+i], 255)))
@@ -1023,7 +1025,7 @@ BEGIN
   | 48: i := SYSTEM.L2I(stack[base]);                                           (* SYSTEM.ARGV *)
       IF (i >= 0) & (i < hostArgc - 1) THEN SYSTEM.ARGV(i+1, hb) ELSE hb[0] := 0X END;
       ref := SYSTEM.L2I(MemRead(stack[base+1]));
-      ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+      ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+3;
       n := 0; WHILE hb[n] # 0X DO INC(n) END;
       IF n > total - 1 THEN n := total - 1 END;
       FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(hb[i]) END;
@@ -1038,6 +1040,7 @@ BEGIN
   | 97: MemWrite(stack[base+1], MemRead(stack[base]))                         (* SYSTEM.GET *)
   | 98: MemWrite(stack[base], stack[base+1])                                  (* SYSTEM.PUT *)
   | 100: stack[base] := heapCap                                              (* SYSTEM.HEAPCAP: guest heap capacity (grows x2) *)
+  | 115: stack[base] := heapUsed                                            (* SYSTEM.GC: guest GC = phase 2; returns heapUsed *)
   | 101: RefToStr(stack[base], nm); stack[base] := SYSTEM.RUN(nm)            (* RUN(cmd): exit code *)
   | 102: RefToStr(stack[base], nm);                                           (* CAPTURE(cmd, VAR out, VAR err) *)
       stack[base] := SYSTEM.CAPTURE(nm, ob, eb);
@@ -1100,7 +1103,7 @@ BEGIN
   | 84: RefToStr(stack[base], nm); stack[base] := SYSTEM.CSTR(nm)             (* FFI CSTR *)
   | 85: SYSTEM.STR(stack[base], hb);                                          (* FFI STR *)
       ref := SYSTEM.L2I(MemRead(stack[base+1]));
-      ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+      ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+3;
       n := 0; WHILE hb[n] # 0X DO INC(n) END;
       IF n > total - 1 THEN n := total - 1 END;
       FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(hb[i]) END;
@@ -1112,14 +1115,14 @@ BEGIN
   | 90: RefToStr(stack[base], nm);                                            (* FFI GETENV *)
       IF SYSTEM.GETENV(nm, hb) THEN stack[base] := 1 ELSE stack[base] := 0 END;
       ref := SYSTEM.L2I(MemRead(stack[base+1]));
-      ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+      ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+3;
       n := 0; WHILE hb[n] # 0X DO INC(n) END;
       IF n > total - 1 THEN n := total - 1 END;
       FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(hb[i]) END;
       heap[ref+hdr+n] := 0
   | 91: n := SYSTEM.EXEPATH(hb);                                               (* FFI EXEPATH *)
       ref := SYSTEM.L2I(MemRead(stack[base]));
-      ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+2;
+      ndim := -SYSTEM.L2I(heap[ref]); total := SYSTEM.L2I(heap[ref+ndim+1]); hdr := ndim+3;
       IF n > total - 1 THEN n := total - 1 END;
       FOR i := 0 TO n-1 DO heap[ref+hdr+i] := ORD(hb[i]) END;
       heap[ref+hdr+n] := 0;
@@ -1230,7 +1233,7 @@ BEGIN
         IF tg >= 0 THEN msgbuf := "indexing non-array"; Fatal END;
         n := SYSTEM.L2I(-tg); t := heap[SYSTEM.L2I(a) + n + 1];
         IF (b < 0) OR (b >= t) THEN msgbuf := "index out of range"; Fatal END;
-        Push(SYSTEM.LSH(2, 56) + a + n + 2 + b)
+        Push(SYSTEM.LSH(2, 56) + a + n + 3 + b)
 END H_OP_ELEM_ADDR;
 
 PROCEDURE H_OP_IEQ();
@@ -1349,8 +1352,8 @@ BEGIN
         n := SYSTEM.L2I(Pop());
         IF n < 0 THEN msgbuf := "negative array length"; Fatal END;
         total := n * ElemCells(g, to);   (* header total = cell count *)
-        slot := HeapAlloc(3 + total);     (* ndim=1: header [-1, n, cells] *)
-        heap[slot] := -1; heap[slot+1] := n; heap[slot+2] := total;
+        slot := HeapAlloc(4 + total);     (* ndim=1: header [-1, n, cells] *)
+        heap[slot] := -1; heap[slot+1] := n; heap[slot+2] := total; heap[slot+3] := 0;
         Push(slot)
 END H_OP_NEW_DYN;
 
@@ -1363,7 +1366,7 @@ BEGIN
             to := tto[g, SYSTEM.L2I(u)];
             IF (tkind[g, to] = TK_ARRAY) & (ttotal[g, to] = 1073741823) THEN
               i := -SYSTEM.L2I(heap[ref]);          (* open array: ndim from object header *)
-              n := i + 2 + SYSTEM.L2I(heap[ref+i+1])
+              n := i + 3 + SYSTEM.L2I(heap[ref+i+1])
             ELSE
               n := ObjSize(g, to)
             END;
@@ -1503,7 +1506,7 @@ BEGIN
         i := SYSTEM.L2I(-heap[SYSTEM.L2I(b)]); n := SYSTEM.L2I(-heap[SYSTEM.L2I(a)]);
         ld := SYSTEM.L2I(heap[SYSTEM.L2I(b) + i + 1]); off := SYSTEM.L2I(heap[SYSTEM.L2I(a) + n + 1]);
         IF ld < off THEN off := ld END;
-        FOR i := 0 TO off-1 DO heap[SYSTEM.L2I(a) + n + 2 + i] := heap[SYSTEM.L2I(b) + SYSTEM.L2I(-heap[SYSTEM.L2I(b)]) + 2 + i] END
+        FOR i := 0 TO off-1 DO heap[SYSTEM.L2I(a) + n + 3 + i] := heap[SYSTEM.L2I(b) + SYSTEM.L2I(-heap[SYSTEM.L2I(b)]) + 3 + i] END
 END H_OP_COPY_STR;
 
 PROCEDURE H_OP_DUP();

@@ -34,7 +34,7 @@ enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
        B_PROC_RUN = 101, B_PROC_CAPTURE, B_PROC_PIPE,
        B_NET_LISTEN = 104, B_NET_ACCEPT, B_NET_CONNECT, B_NET_UDPBIND,
        B_NET_SEND, B_NET_RECV, B_NET_SENDTO, B_NET_RECVFROM,
-       B_NET_CLOSE, B_NET_TIMEOUT, B_NET_GETPORT }; /* module Net (net_glue.c, append-only) */
+       B_NET_CLOSE, B_NET_TIMEOUT, B_NET_GETPORT, B_SYS_GC = 115 }; /* module Net (net_glue.c, append-only) */
 
 #define M_VAL 0
 #define M_ADDR 1
@@ -304,6 +304,7 @@ static void makeBuiltinModules(void) {
   { int vval[2] = {0, 0};
     *st = mkBuiltinProc("VAL", B_SYS_VAL, 2, vval, (Type *[]){typeAny, typeAny}); (*st)->type = typeAny; st = &(*st)->next; }
   *st = mkBuiltinProc("HEAPCAP", B_SYS_HEAPCAP, 0, NULL, NULL); (*st)->type = typeLongint; st = &(*st)->next;
+  *st = mkBuiltinProc("GC", B_SYS_GC, 0, NULL, NULL); (*st)->type = typeLongint; st = &(*st)->next;
   /* subprocesses (proc_glue.c, ids 101-103) */
   { int z1v[1] = {0};
     *st = mkBuiltinProc("RUN", B_PROC_RUN, 1, z1v, (Type *[]){typeCharArrayAny}); (*st)->type = typeLongint; st = &(*st)->next; }
@@ -1110,7 +1111,7 @@ static Type *parseDesignator(int mode, Obj *o, int mod) {
         /* st==1 slot addr (or elem addr); get ref then payload addr */
         if (st == 1) emit(OP_LOAD_AT); /* -> ref */
         emit(OP_TO_ADDR);
-        emit32(OP_CONST_I, (uint32_t)(t->ndim + 2));
+        emit32(OP_CONST_I, (uint32_t)(t->ndim + 3));
         emit(OP_AADD);
       }
     } else if (t->kind == TK_RECORD) {
@@ -1840,7 +1841,7 @@ static void parseStatement(void) {
           obError(line, "array assignment type mismatch");
         /* lhs: payload addr already on stack; rhs: ref -> payload addr */
         emit(OP_TO_ADDR);
-        emit32(OP_CONST_I, (uint32_t)(rt->ndim + 2));
+        emit32(OP_CONST_I, (uint32_t)(rt->ndim + 3));
         emit(OP_AADD);
         emit32(OP_COPY, (uint32_t)(rt->total * typeElemCells(rt->elem)));
       } else if (lt->kind == TK_RECORD) {

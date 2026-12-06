@@ -107,10 +107,10 @@
 - Option 3 « threads partageant le tas » = lourd (VM réentrant + mutex + free-list sûre). Variante légère retenue si besoin : **un thread OS = une instance VM indépendante**, communication via `Net` (sockets) ou `SYSTEM.PIPE` — aucun changement de la boucle d'interprétation, juste un trampoline `SYSTEM.THREADCREATE` dans le runtime. Niveau au-dessus déjà dispo : `SYSTEM.RUN/CAPTURE/PIPE` (processus OS).
 - Exemples de programmes rédigés en réflexion (voir journal.md 05/12) : `Dining.Mod` (5 philosophes + butler round-robin) et `Pipeline.Mod` (reader ch-1 → middle ch+1 → writer affiche).
 
-## 🗑️ GC précis à refs taguées — design fait le 06/12 (voir docs/GC.md)
+## 🗑️ GC précis à refs taguées — ✅ phases 1+3 faites le 06/12 (389/389), voir docs/GC.md §9
 
-- [ ] Phase 1 : refs taguées partout (`MK_HEAP_ADDR` dans les cellules, NIL=0) dans la strate C — vm.c, rt.c, ob2c.c ; header tableau + `typeIdx` ; mark-sweep précis (racines = stack, frames+cref, globals, strRefs ; trace via descripteurs de types) ; déclenchement à l'alloc si free-list insuffisante, croissance ×2 en dernier recours
-- [ ] Phase 2 : idem dans VM.Mod (GC en Oberon pur sur son tas invité)
-- [ ] Phase 3 : OC.Mod — rien côté bytecode, tas natif couvert par la phase 1
-- [ ] Tests : `examples/GcStress.Mod` (cycles de records sans DISPOSE, heap borné), non-régression des 8 phases, DISPOSE+GC mixte, IS/closures après GC
+- [x] Phase 1 : refs taguées partout (`MK_HEAP_ADDR` dans les cellules, NIL=0) dans la strate C — vm.c, rt.c, ob2c.c ; header tableau + `gtype` ; mark-sweep précis (racines = stack, frames+cref, globals, strRefs ; trace via `gTypes`/`gTagType` ; **`blkSize[]` pour le balayage contigu**, voir bug #2 dans GC.md §9) ; déclenchement à l'alloc (findFree → vmGC → findFree → grow×2)
+- [ ] Phase 2 : idem dans VM.Mod (GC en Oberon pur sur son tas invité) — VM.Mod est au layout stage B (header nd+3), le GC guest reste à faire
+- [x] Phase 3 : OC.Mod — rien côté bytecode ; tas natif couvert par la phase 1 (OC.obc compile à l'identique sous GC)
+- [x] Tests : `examples/GcStress.Mod` (cycles sans DISPOSE, heapUsed=91 stable sur 200k allocs) + `PASS-GC` dans run_tests.sh + non-régression 389/389
 - [ ] Option filet : phase 0 GC conservateur sans changement de représentation

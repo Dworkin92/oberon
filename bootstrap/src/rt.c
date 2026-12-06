@@ -3,10 +3,16 @@
 #include "rt.h"
 
 int heapAlloc(VM *vm, int n);
+void vmGC(VM *vm);
 
 int *vmTagBase;
 int vmTagBaseCap;
 static int tagCounter;
+/* GC (06/12): global type table — Type.gtype = index in gTypes; gTagType[rtTag] = record Type */
+Type **gTypes;
+int nGTypes, capGTypes;
+Type **gTagType;
+int capTagType;
 
 /* ---- builtin Files module ---- */
 #define FILE_TAG 0x40000000 /* reserved runtime tag for Files.FileDesc (load tags start at 1) */
@@ -23,7 +29,7 @@ static void refToStr(VM *vm, Cell ref, char *buf, int max) {
   if (ref) { ref = HEAP_IDX(ref);
     int ndim = (int)-vm->heap[ref];
     int total = (int)vm->heap[ref + ndim + 1];
-    int hdr = ndim + 2;
+    int hdr = ndim + 3;
     for (int i = 0; i < total && n < max - 1; i++) {
       Cell c = vm->heap[ref + hdr + i];
       if (c == 0) break;
@@ -39,7 +45,7 @@ static long refToBuf(VM *vm, Cell ref, char *buf, long max) {
   if (ref) { ref = HEAP_IDX(ref);
     int ndim = (int)-vm->heap[ref];
     int total = (int)vm->heap[ref + ndim + 1];
-    int hdr = ndim + 2;
+    int hdr = ndim + 3;
     long lim = total < max ? total : max;
     for (long i = 0; i < lim; i++) buf[n++] = (char)(vm->heap[ref + hdr + i] & 0xFF);
   }
@@ -52,7 +58,7 @@ static void bufToRef(VM *vm, Cell slotAddr, const char *buf, long n) {
   if (!ref) vmRuntimeError(vm, "array is NIL");
   int ndim = (int)-vm->heap[ref];
   int total = (int)vm->heap[ref + ndim + 1];
-  int hdr = ndim + 2;
+  int hdr = ndim + 3;
   long lim = n < total ? n : total;
   for (long i = 0; i < lim; i++) vm->heap[ref + hdr + i] = (unsigned char)buf[i];
 }
@@ -63,14 +69,14 @@ static void strToArray(VM *vm, Cell slotAddr, const char *s) {
   if (!ref) vmRuntimeError(vm, "string array is NIL");
   int ndim = (int)-vm->heap[ref];
   int total = (int)vm->heap[ref + ndim + 1];
-  int hdr = ndim + 2;
+  int hdr = ndim + 3;
   int n = (int)strlen(s);
   if (n > total - 1) n = total - 1;
   for (int k = 0; k < n; k++) vm->heap[ref + hdr + k] = (unsigned char)s[k];
   vm->heap[ref + hdr + n] = 0;
 }
 
-static int fileAlloc(VM *vm, FILE *fp) {
+static Cell fileAlloc(VM *vm, FILE *fp) {
   for (int i = 0; i < 256; i++)
     if (!fileTab[i]) {
       fileTab[i] = fp;
@@ -109,58 +115,185 @@ void vmRuntimeError(VM *vm, const char *msg) {
 /* ---------- heap ---------- */
 /* Free block layout: heap[h] = 0 (marker; arrays use negative, records positive),
    heap[h+1] = block size in cells, heap[h+2] = next free block (0 = end). */
-int heapAlloc(VM *vm, int n) {
+static int findFree(VM *vm, int n, int *outSize) {
   int prev = 0, cur = vm->freeHead;
   while (cur) {
     int size = (int)vm->heap[cur + 1];
     if (size >= n) {
       int next = (int)vm->heap[cur + 2];
+      int taken = n;
       if (size - n >= 4) { /* split: remainder stays free where the block was */
         int rem = cur + n;
         vm->heap[rem] = 0; vm->heap[rem + 1] = size - n; vm->heap[rem + 2] = next;
+        vm->blkSize[rem] = size - n;
         if (prev) vm->heap[prev + 2] = rem; else vm->freeHead = rem;
       } else { /* take the whole block (small remainder = internal fragmentation) */
+        taken = size;
         if (prev) vm->heap[prev + 2] = next; else vm->freeHead = next;
       }
       for (int i = 0; i < n; i++) vm->heap[cur + i] = 0;
+      if (outSize) *outSize = taken;   /* GC: true block size, header stays n-based */
       return cur;
     }
     prev = cur;
     cur = (int)vm->heap[cur + 2];
   }
-  if (vm->heapUsed + (size_t)n > vm->heapCap) {
-    vm->heapCap = (vm->heapUsed + n) * 2 + 1024;
-    vm->heap = realloc(vm->heap, vm->heapCap * sizeof(Cell));
+  return 0;
+}
+
+int heapAlloc(VM *vm, int n) {
+  int taken = 0;
+  int h = findFree(vm, n, &taken);
+  if (!h) { vmGC(vm); h = findFree(vm, n, &taken); }   /* GC (06/12): collect before growing */
+  if (!h) {
+    if (vm->heapUsed + (size_t)n > vm->heapCap) {
+      size_t oldCap = vm->heapCap;
+      vm->heapCap = (vm->heapUsed + n) * 2 + 1024;
+      vm->heap = realloc(vm->heap, vm->heapCap * sizeof(Cell));
+      vm->mark = realloc(vm->mark, vm->heapCap);
+      memset(vm->mark + oldCap, 0, vm->heapCap - oldCap);
+      vm->blkSize = realloc(vm->blkSize, vm->heapCap * sizeof(int));
+      memset(vm->blkSize + oldCap, 0, (vm->heapCap - oldCap) * sizeof(int));
+    }
+    h = (int)vm->heapUsed;
+    for (int i = 0; i < n; i++) vm->heap[vm->heapUsed + i] = 0;
+    vm->heapUsed += n;
+    taken = n;
   }
-  int h = (int)vm->heapUsed;
-  for (int i = 0; i < n; i++) vm->heap[vm->heapUsed + i] = 0;
-  vm->heapUsed += n;
+  vm->blkSize[h] = taken;
   return h;
 }
 
 void heapFree(VM *vm, int ref, int size) {
   if (ref <= 0 || size < 3) vmRuntimeError(vm, "bad free");
   if (vm->heap[ref] == 0) vmRuntimeError(vm, "double DISPOSE");
+  vm->blkSize[ref] = size;
   vm->heap[ref] = 0;
   vm->heap[ref + 1] = size;
   vm->heap[ref + 2] = vm->freeHead;
   vm->freeHead = ref;
 }
 
+/* ---------- GC: precise mark-sweep over tagged heap refs (06/12) ----------
+   Refs in cells are always TAG_HEAP-tagged (stage A), so roots are exact.
+   Roots: value stack, frame closure refs (cref), per-module globals, string pools.
+   Objects: arrays carry their global type id (gtype) in the header; records carry
+   a globally-unique runtime tag mapped to their Type via gTagType. */
+static void gcPush(int **wl, int *n, int *cap, int v) {
+  if (*n >= *cap) { *cap = *cap * 2 + 1024; *wl = realloc(*wl, *cap * sizeof(int)); }
+  (*wl)[(*n)++] = v;
+}
+static void gcMarkObj(VM *vm, int idx, int **wl, int *nwl, int *cap) {
+  if (idx <= 0 || (size_t)idx >= vm->heapUsed || vm->mark[idx]) return;
+  vm->mark[idx] = 1;
+  gcPush(wl, nwl, cap, idx);
+}
+static void gcTraceType(VM *vm, Type *t, long base, int **wl, int *nwl, int *cap) {
+  if (!t) return;
+  if (t->kind == TK_POINTER) {
+    Cell c = vm->heap[base];
+    if (c && IS_HEAP_REF(c)) gcMarkObj(vm, HEAP_IDX(c), wl, nwl, cap);
+  } else if (t->kind == TK_RECORD) {
+    if (t->base) gcTraceType(vm, t->base, base, wl, nwl, cap);
+    for (Field *f = t->fields; f; f = f->next)
+      gcTraceType(vm, f->type, base + f->offset, wl, nwl, cap);
+  } else if (t->kind == TK_ARRAY) {
+    int ec = typeElemCells(t->elem);
+    for (int i = 0; i < t->total; i++)
+      gcTraceType(vm, t->elem, base + (long)i * ec, wl, nwl, cap);
+  }
+}
+static long gcObjSize(VM *vm, long idx) {
+  Cell h0 = vm->heap[idx];
+  if (h0 == 0) return (long)vm->heap[idx + 1];                 /* free block */
+  if (h0 == CLOSURE_TAG) {
+    int n = (int)vm->heap[idx + 3]; long sz = 4, off = 4;
+    for (int i = 0; i < n; i++) { int nl = (int)vm->heap[off]; sz += 1 + nl; off += 1 + nl; }
+    return sz;
+  }
+  if (h0 < 0) { int nd = (int)-h0; return nd + 3 + (long)vm->heap[idx + nd + 1]; } /* array */
+  return 2 + (long)vm->heap[idx + 1];                             /* record / FileDesc */
+}
+void vmGC(VM *vm) {
+  if (!vm->mark) vm->mark = calloc(vm->heapCap, 1);
+  else memset(vm->mark, 0, vm->heapUsed);
+  int *wl = NULL, nwl = 0, cap = 0;
+  for (int i = 0; i < vm->sp; i++) {                 /* value stack */
+    Cell c = vm->stack[i];
+    if (c && IS_HEAP_REF(c)) gcMarkObj(vm, HEAP_IDX(c), &wl, &nwl, &cap);
+  }
+  for (int i = 0; i < vm->fp; i++)                   /* closure refs (raw) */
+    if (vm->frames[i].cref) gcMarkObj(vm, vm->frames[i].cref, &wl, &nwl, &cap);
+  for (int m = 0; m < vm->nmods; m++) {              /* globals + string pools */
+    VMMod *mm = vm->mods[m];
+    if (!mm->lm) continue;
+    if (mm->globals)                                 /* module still being loaded: globals/strRefs may be NULL */
+      for (int i = 0; i < mm->lm->globalSize; i++) {
+        Cell c = mm->globals[i];
+        if (c && IS_HEAP_REF(c)) gcMarkObj(vm, HEAP_IDX(c), &wl, &nwl, &cap);
+      }
+    if (mm->strRefs)
+      for (int i = 0; i < mm->lm->nstrings; i++)
+        gcMarkObj(vm, mm->strRefs[i], &wl, &nwl, &cap);
+  }
+  while (nwl > 0) {                                  /* trace */
+    int o = wl[--nwl];
+    Cell h0 = vm->heap[o];
+    if (h0 == CLOSURE_TAG) {
+      long sz = vm->blkSize[o];
+      for (long k = o + 4; k < o + sz; k++) {
+        Cell c = vm->heap[k];
+        if (c && IS_HEAP_REF(c)) gcMarkObj(vm, HEAP_IDX(c), &wl, &nwl, &cap);
+      }
+    } else if (h0 < 0) {                             /* array: header has gtype */
+      int nd = (int)-h0;
+      long total = vm->heap[o + nd + 1];
+      int gt = (int)vm->heap[o + nd + 2];
+      if (gt >= 0 && gt < nGTypes && gTypes[gt]) {
+        Type *t = gTypes[gt];
+        if (t->kind == TK_ARRAY && t->elem) {
+          int ec = typeElemCells(t->elem);
+          long base = o + nd + 3;
+          for (long e = 0; e * ec < total; e++)
+            gcTraceType(vm, t->elem, base + e * ec, &wl, &nwl, &cap);
+        }
+      }
+    } else if (h0 > 0 && h0 != (Cell)FILE_TAG) {     /* record */
+      int tag = (int)h0;
+      if (tag > 0 && tag < capTagType && gTagType[tag])
+        gcTraceType(vm, gTagType[tag], o + 2, &wl, &nwl, &cap);
+    }
+  }
+  free(wl);
+  vm->freeHead = 0;
+  long i = 1;
+  while (i < (long)vm->heapUsed) {
+    long sz = vm->blkSize[i];                        /* true block size (headers are n-based) */
+    if (sz <= 0 || i + sz > (long)vm->heapUsed) sz = gcObjSize(vm, i); /* fallback */
+    if (!vm->mark[i]) {
+      vm->heap[i] = 0; vm->heap[i + 1] = sz; vm->heap[i + 2] = vm->freeHead;
+      vm->freeHead = (int)i;
+    }
+    vm->mark[i] = 0;
+    i += sz;
+  }
+}
+
 int heapObjSize(Type *t) {
   if (!t) return 0;
-  if (t->kind == TK_ARRAY) return t->ndim + 2 + t->total * typeElemCells(t->elem);
+  if (t->kind == TK_ARRAY) return t->ndim + 3 + t->total * typeElemCells(t->elem);
   if (t->kind == TK_RECORD) return 2 + t->payload;
   return 0;
 }
 
-int allocArrayObj(VM *vm, Type *t) {
-  int hdr = t->ndim + 2;
+Cell allocArrayObj(VM *vm, Type *t) {
+  int hdr = t->ndim + 3;
   int cells = t->total * typeElemCells(t->elem); /* header 'total' = cell count (bounds check) */
   int h = heapAlloc(vm, hdr + cells);
   vm->heap[h] = -t->ndim;
   for (int i = 0; i < t->ndim; i++) vm->heap[h + 1 + i] = t->dims[i];
   vm->heap[h + t->ndim + 1] = cells;
+  vm->heap[h + t->ndim + 2] = t->gtype;   /* GC: global type id in the array header */
   return MK_HEAP_ADDR(h);
 }
 
@@ -197,10 +330,11 @@ Cell rtNewDyn(VM *vm, int lmod, int typeidx, Cell n) {
     vmRuntimeError(vm, "NEW(p,n) requires a pointer to open array");
   if (n < 0) vmRuntimeError(vm, "negative array length");
   int cells = (int)n * typeElemCells(pt->to->elem);
-  int h = heapAlloc(vm, 3 + cells); /* ndim=1: header [-1, n, cells] */
+  int h = heapAlloc(vm, 4 + cells); /* ndim=1: header [-1, n, cells, gtype] */
   vm->heap[h] = -1;
   vm->heap[h + 1] = n;
   vm->heap[h + 2] = cells;
+  vm->heap[h + 3] = pt->to->gtype;
   return MK_HEAP_ADDR(h);
 }
 
@@ -218,7 +352,7 @@ void rtDispose(VM *vm, Cell slotAddr, int lmod, int typeidx) {
       if (to->kind == TK_ARRAY && to->isOpen) {
         /* open array: real size is in the object header, not the type */
         int nd = -(int)vm->heap[(int)ref];
-        size = nd + 2 + (int)vm->heap[(int)ref + nd + 1];
+        size = nd + 3 + (int)vm->heap[(int)ref + nd + 1];
       } else {
         size = heapObjSize(to);
       }
@@ -434,14 +568,31 @@ static VMMod *loadModMem(VM *vm, LoadedModule *lm, const char *dir, int *tc) {
   m->rtPtrSize = calloc(lm->ntypes ? lm->ntypes : 1, sizeof(int));
   for (int i = 0; i < lm->ntypes; i++) {
     Type *t = lm->types[i];
+    t->gtype = nGTypes;                       /* global type id for GC (array headers) */
+    if (nGTypes >= capGTypes) {
+      int oldCap = capGTypes;
+      capGTypes = capGTypes * 2 + 256;
+      gTypes = realloc(gTypes, capGTypes * sizeof(Type *));
+      memset(gTypes + oldCap, 0, (capGTypes - oldCap) * sizeof(Type *));
+    }
+    gTypes[nGTypes++] = t;
     if (t->kind == TK_RECORD) {
       (*tc)++;
       m->rtTag[i] = *tc;
       if (*tc >= vmTagBaseCap) {
+        int oldCap = vmTagBaseCap;
         vmTagBaseCap = vmTagBaseCap * 2 + 256;
         vmTagBase = realloc(vmTagBase, vmTagBaseCap * sizeof(int));
+        memset(vmTagBase + oldCap, 0, (vmTagBaseCap - oldCap) * sizeof(int));
       }
       vmTagBase[*tc] = 0;
+      if (*tc >= capTagType) {
+        int oldCap = capTagType;
+        capTagType = capTagType * 2 + 256;
+        gTagType = realloc(gTagType, capTagType * sizeof(Type *));
+        memset(gTagType + oldCap, 0, (capTagType - oldCap) * sizeof(Type *));
+      }
+      gTagType[*tc] = t;                      /* record tag -> Type for GC tracing */
     }
   }
   /* base tags + pointer info */
@@ -463,8 +614,9 @@ static VMMod *loadModMem(VM *vm, LoadedModule *lm, const char *dir, int *tc) {
   /* globals segment + array initialization */
   m->globals = calloc(lm->globalSize ? lm->globalSize : 1, sizeof(Cell));
   for (Obj *o = lm->exportedVars; o; o = o->next) {
-    if (o->type->kind == TK_ARRAY)
+    if (o->type->kind == TK_ARRAY) {
       m->globals[o->offset] = allocArrayObj(vm, o->type);
+    }
   }
   /* string pool */
   m->strRefs = calloc(lm->nstrings ? lm->nstrings : 1, sizeof(int));
@@ -472,7 +624,7 @@ static VMMod *loadModMem(VM *vm, LoadedModule *lm, const char *dir, int *tc) {
     int len = (int)strlen(lm->strings[i]);
     Type *st = mkArrayType(typeChar, 1, (int[]){len + 1});
     int h = HEAP_IDX(allocArrayObj(vm, st)); /* strRefs stays raw; CONST_S tags at push */
-    int hdr = 1 + 2;
+    int hdr = 1 + 3;
     for (int j = 0; j <= len; j++) vm->heap[h + hdr + j] = (unsigned char)lm->strings[i][j];
     m->strRefs[i] = h;
   }
@@ -513,6 +665,8 @@ static VM *vmInit(void) {
   if (heap0 < 1024) heap0 = 1024;
   vm->heapCap = heap0;
   vm->heap = calloc(vm->heapCap, sizeof(Cell));
+  vm->mark = calloc(vm->heapCap, 1);
+  vm->blkSize = calloc(vm->heapCap, sizeof(int));
   vm->heapUsed = 1; /* cell 0 reserved: ref 0 == NIL */
   vm->freeHead = 0;
   vm->stackCap = 65536;
@@ -589,7 +743,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       if (ref == 0) break;
       int ndim = (int)-vm->heap[ref];
       int total = (int)vm->heap[ref + ndim + 1];
-      int hdr = ndim + 2;
+      int hdr = ndim + 3;
       for (int i = 0; i < total; i++) {
         Cell c = vm->heap[ref + hdr + i];
         if (c == 0) break;
@@ -624,7 +778,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       Cell ref = HEAP_IDX(memRead(vm, slotAddr));
       int ndim = (int)-vm->heap[ref];
       int total = (int)vm->heap[ref + ndim + 1];
-      int hdr = ndim + 2;
+      int hdr = ndim + 3;
       char buf[4096];
       int c;
       do { c = getchar(); } while (c == ' ' || c == '\t' || c == '\n' || c == '\r');
@@ -693,7 +847,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       if (fp && ref) {
         int ndim = (int)-vm->heap[ref];
         int total = (int)vm->heap[ref + ndim + 1];
-        int hdr = ndim + 2;
+        int hdr = ndim + 3;
         if (len > total) len = total;
         for (int i = 0; i < len; i++) {
           int c = fgetc(fp);
@@ -712,7 +866,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       if (fp && ref) {
         int ndim = (int)-vm->heap[ref];
         int total = (int)vm->heap[ref + ndim + 1];
-        int hdr = ndim + 2;
+        int hdr = ndim + 3;
         if (len > total) len = total;
         for (int i = 0; i < len; i++)
           fputc((int)(vm->heap[ref + hdr + i] & 0xFF), fp);
@@ -801,7 +955,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       if (!ref) vmRuntimeError(vm, "ARGV: NIL array");
       int ndim = (int)-vm->heap[ref];
       int total = (int)vm->heap[ref + ndim + 1];
-      int hdr = ndim + 2;
+      int hdr = ndim + 3;
       int i = (int)(int32_t)arg[0];
       const char *s = (sysArgv && i >= 0 && i < sysArgc) ? sysArgv[i] : "";
       int n = (int)strlen(s);
@@ -869,6 +1023,10 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       break;
     case 100: /* SYSTEM.HEAPCAP(): capacity of the VM heap in cells (floor from props/env; grows x2) */
       vm->stack[base] = (Cell)vm->heapCap;
+      break;
+    case 115: /* SYSTEM.GC(): force mark-sweep, return heapUsed */
+      vmGC(vm);
+      vm->stack[base] = (Cell)vm->heapUsed;
       break;
     case 101: { /* SYSTEM.RUN(cmd): LONGINT — run via shell, inherit stdio, return exit code */
       char cmd[1024];
@@ -981,6 +1139,7 @@ int builtinHasResult(int id) {
     case 99: /* SYSTEM.VAL (defensive) */
     case 100: /* SYSTEM.HEAPCAP */
     case 101: case 102: case 103: /* RUN / CAPTURE / PIPE */
+    case 115: /* SYSTEM.GC */
     case 104: case 105: case 106: case 107: case 108: case 109: /* Net with result */
     case 110: case 111: case 113: case 114:
       return 1;

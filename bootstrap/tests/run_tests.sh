@@ -268,6 +268,23 @@ for m in examples/*.Mod; do
   if [ -f "examples/$n.obc" ]; then run_octest "$n"; run_ocntest "$n"; fi
 done
 
+# GC phase (06/12): C stratum only — precise mark-sweep (SYSTEM.GC, auto at alloc).
+# VM.Mod guest GC is phase 2, so GcStress is NOT in TESTS_LIST.
+run_gctest() {
+  local name=$1
+  if ! $BIN/obc$EXE "examples/$name.Mod" 2> "tests/out/$name.gc.log"; then
+    echo "FAIL-GC $name (compile)"; head -3 "tests/out/$name.gc.log"; fail=$((fail+1)); return
+  fi
+  $BIN/obvm$EXE "examples/$name.obc" > "tests/out/$name.gc.txt" 2>&1
+  sed -i 's/\r$//' "tests/out/$name.gc.txt"
+  if diff -q "tests/expected/$name.txt" "tests/out/$name.gc.txt" > /dev/null; then
+    echo "PASS-GC $name"; pass=$((pass+1))
+  else
+    echo "FAIL-GC $name (output differs)"; diff "tests/expected/$name.txt" "tests/out/$name.gc.txt" | head -5; fail=$((fail+1))
+  fi
+}
+run_gctest GcStress
+
 # ---- per-application properties file: X.props next to X.obc overrides oberon.prop per key;
 #      OBERON_HEAP env var wins over everything ----
 $BIN/obc$EXE examples/HeapProp.Mod -o tests/out/HeapProp.obc > /dev/null 2>&1

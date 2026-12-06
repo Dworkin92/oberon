@@ -130,3 +130,31 @@ libération prématurée) et la croissance reste le filet de sécurité.
 Option « refs taguées partout + mark-sweep précis » retenue le 06/12 (conforme à
 l'esprit Wirth : sémantique identique, gestion mémoire automatique). La phase 0
 conservatrice reste une option de filet si la phase 1 s'avérait trop coûteuse.
+
+## 9. Réalisation 06/12 — étapes A/B/C faites, bugs trouvés et corrigés
+
+- **A (fait, commit 577d2f4)** : refs taguées partout en C.
+- **B (fait)** : header tableau `[-ndim, dims…, cells, gtype, data…]` + `Type.gtype`,
+  `gTypes[]`/`gTagType[]` dans rt.c (tags record globalement uniques via `tagCounter`).
+- **C (fait)** : `vmGC()` mark-sweep dans rt.c, déclenché dans `heapAlloc`
+  (findFree → vmGC → findFree → grow×2), `SYSTEM.GC` = builtin 115 (retourne
+  heapUsed), `examples/GcStress.Mod` + test `run_gctest`.
+
+Bugs corrigés pendant la mise au point (ne pas régresser) :
+
+1. **`fileAlloc` retournait `int`** → tronquait le tag 0x02 de `MK_HEAP_ADDR`,
+   le FileDesc de `OCS.f` était stocké détagué dans une globale → racine invisible
+   → GC le libérait → parse de OC.Mod cassait (`expected identifier`). Même classe
+   que le bug `allocArrayObj int` déjà corrigé. Règle : toute fonction qui retourne
+   une ref heap retourne `Cell`.
+2. **`findFree` prend parfois le bloc entier** (reste < 4 cellules) mais l'en-tête
+   de l'objet garde une taille basée sur `n` → le balayage contigu du sweep se
+   désalignait (BAD sweep / blocs fantômes). Corrigé par une table latérale
+   **`vm->blkSize[]`** : taille réelle du bloc posée par `heapAlloc`/`heapFree`,
+   utilisée par le sweep (les headers objets restent basés sur `n`).
+3. **Trace tableaux : `gt > 0` excluait `gtype == 0`** (premier type enregistré)
+   → tableaux de ce type non tracés. Corrigé en `gt >= 0 && gt < nGTypes`.
+4. realloc de `gTypes`/`gTagType`/`vmTagBase` : nouvelles cases désormais zeroées.
+
+Résultat : `obvm OC.obc <ex>.Mod` compile à l'identique (byte-cmp OK), GcStress
+stable (heapUsed=91 sur 200k allocs cycliques), suite complète verte.

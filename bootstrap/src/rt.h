@@ -38,6 +38,8 @@ typedef struct {
   int sp;
   Frame *frames;
   int fp, frameCap;
+  unsigned char *mark;   /* GC (06/12): per-cell mark flags, sized heapCap */
+  int *blkSize;          /* GC (06/12): true size of the block starting at each index, sized heapCap */
   int running;
   int haltCode;
 } VM;
@@ -47,6 +49,9 @@ VM *vmLoad(const char *mainObcPath);
 VM *vmLoadMem(const unsigned char *data, size_t len, const char *dir); /* embedded main module (ob2c --embed) */
 void vmSetArgs(int argc, char **argv);
 void rtEnterBody(VM *vm);   /* initial frame: module 0, proc 0 (body) */
+void vmGC(VM *vm);          /* GC: precise mark-sweep over tagged heap refs (06/12) */
+extern Type **gTypes; extern int nGTypes, capGTypes;    /* global type table (Type.gtype) */
+extern Type **gTagType; extern int capTagType;          /* record runtime tag -> Type */
 void vmRun(VM *vm);          /* interpreter loop (vm.c) */
 void vmFree(VM *vm);
 
@@ -66,7 +71,7 @@ void memWrite(VM *vm, Cell a, Cell v);
 int heapAlloc(VM *vm, int n);   /* first-fit on the free list, else bump */
 void heapFree(VM *vm, int ref, int size);
 int heapObjSize(Type *t);        /* cells occupied by an object of type t (array or record) */
-int allocArrayObj(VM *vm, Type *t);
+Cell allocArrayObj(VM *vm, Type *t);
 Cell rtNew(VM *vm, int lmod, int typeidx);          /* OP_NEW: record or array pointer */
 Cell rtNewDyn(VM *vm, int lmod, int typeidx, Cell n); /* OP_NEW_DYN: NEW(p, n), pointer to open array, runtime length */
 long obProcRun(const char *cmd);  /* proc_glue.c: run via shell, inherit stdio, return exit code */

@@ -59,6 +59,7 @@ CONST
   B_SYS_ADR=96; B_SYS_GET=97; B_SYS_PUT=98; B_SYS_VAL=99;  (* ADR/GET/PUT/VAL, report §9.6 *)
   B_SYS_HEAPCAP=100;  (* guest heap capacity in cells *)
   B_PROC_RUN=101; B_PROC_CAPTURE=102; B_PROC_PIPE=103;  (* subprocesses (proc_glue.c) *)
+  B_SYS_GC=115;  (* SYSTEM.GC(): force mark-sweep, returns heapUsed (C stratum; VM.Mod phase 2) *)
   B_NET_LISTEN=104; B_NET_ACCEPT=105; B_NET_CONNECT=106; B_NET_UDPBIND=107;
   B_NET_SEND=108; B_NET_RECV=109; B_NET_SENDTO=110; B_NET_RECVFROM=111;
   B_NET_CLOSE=112; B_NET_TIMEOUT=113; B_NET_GETPORT=114;  (* module Net (net_glue.c) *)
@@ -916,6 +917,7 @@ BEGIN
   t2[0] := typeAny; t2[1] := typeAny;
   o := MkBuiltinProc("VAL", B_SYS_VAL, 2, t2, zv); o.typ := typeAny; AppendMember(mh, mt, o);
   o := MkBuiltinProc("HEAPCAP", B_SYS_HEAPCAP, 0, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
+  o := MkBuiltinProc("GC", B_SYS_GC, 0, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
   (* subprocesses (proc_glue.c, ids 101-103) *)
   t1[0] := typeCharArrayAny;
   o := MkBuiltinProc("RUN", B_PROC_RUN, 1, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
@@ -1714,7 +1716,7 @@ BEGIN
       IF ~addrIsPayload THEN
         IF st = 1 THEN Emit(OP_LOAD_AT) END;
         Emit(OP_TO_ADDR);
-        Emit32(OP_CONST_I, t.ndim + 2);
+        Emit32(OP_CONST_I, t.ndim + 3);
         Emit(OP_AADD)
       END
     ELSIF t.kind = TK_RECORD THEN
@@ -2398,7 +2400,7 @@ BEGIN
         Err("array assignment type mismatch")
       END;
       Emit(OP_TO_ADDR);
-      Emit32(OP_CONST_I, rt.ndim + 2);
+      Emit32(OP_CONST_I, rt.ndim + 3);
       Emit(OP_AADD);
       Emit32(OP_COPY, rt.total * TypeElemCells(rt.elem))
     ELSIF lt.kind = TK_RECORD THEN
@@ -3714,7 +3716,7 @@ BEGIN
         CS("    if (tag >= 0) vmRuntimeError(vm, ""indexing non-array"");");
         CS("    int ndim = (int)-tag; Cell total = vm->heap[r + ndim + 1];");
         CS("    if (acc < 0 || acc >= total) vmRuntimeError(vm, ""index out of range"");");
-        CS("    push(vm, MK_HEAP_ADDR(r + ndim + 2 + acc)); }")
+        CS("    push(vm, MK_HEAP_ADDR(r + ndim + 3 + acc)); }")
     | OP_LEN:
         a := Rd32(pc);
         WS("  { uint32_t d = "); CI(a); CS("; Cell ref = pop(vm);");
@@ -3747,7 +3749,7 @@ BEGIN
         CS("    int snd = (int)-vm->heap[sr]; int dnd = (int)-vm->heap[dr];");
         CS("    int stot = (int)vm->heap[sr + snd + 1]; int dtot = (int)vm->heap[dr + dnd + 1];");
         CS("    int nn = stot < dtot ? stot : dtot;");
-        CS("    int shdr = snd + 2, dhdr = dnd + 2;");
+        CS("    int shdr = snd + 3, dhdr = dnd + 3;");
         CS("    for (int i = 0; i < nn; i++) vm->heap[dr + dhdr + i] = vm->heap[sr + shdr + i]; }")
     | OP_AADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a + b); }")
     | OP_LADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a + b); }")

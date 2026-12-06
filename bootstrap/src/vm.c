@@ -361,7 +361,7 @@ void vmRun(VM *vm) {
         int ndim = (int)-tag;
         Cell total = vm->heap[r + ndim + 1];
         if (acc < 0 || acc >= total) vmRuntimeError(vm, "index out of range");
-        push(vm, MK_HEAP_ADDR(r + ndim + 2 + acc));
+        push(vm, MK_HEAP_ADDR(r + ndim + 3 + acc));
         break;
       }
       case OP_LEN: OPLABEL(OP_LEN) {
@@ -422,7 +422,7 @@ void vmRun(VM *vm) {
         int stot = (int)vm->heap[sr + snd + 1];
         int dtot = (int)vm->heap[dr + dnd + 1];
         int n = stot < dtot ? stot : dtot;
-        int shdr = snd + 2, dhdr = dnd + 2;
+        int shdr = snd + 3, dhdr = dnd + 3;
         for (int i = 0; i < n; i++)
           vm->heap[dr + dhdr + i] = vm->heap[sr + shdr + i];
         break;
