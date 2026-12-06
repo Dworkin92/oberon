@@ -285,6 +285,30 @@ run_gctest() {
 }
 run_gctest GcStress
 
+# GC phase 2 (06/12): guest GC inside VM.Mod (conservative mark-sweep, VmGC) —
+# bounded heap + rooted object survives. Expected output is GcStress.vm.txt
+# (conservative scan retains a bit more than the precise C GC: 235 vs 91).
+run_gcvmtest() {
+  local name=$1
+  if [ "$HAVE_VM" != 1 ]; then return; fi
+  $BIN/obvm$EXE "../selfhost/VM.obc" "examples/$name.obc" > "tests/out/$name.gcvm.txt" 2>&1
+  sed -i 's/\\r$//' "tests/out/$name.gcvm.txt"
+  if diff -q "tests/expected/$name.vm.txt" "tests/out/$name.gcvm.txt" > /dev/null; then
+    echo "PASS-GCVM $name"; pass=$((pass+1))
+  else
+    echo "FAIL-GCVM $name (output differs)"; diff "tests/expected/$name.vm.txt" "tests/out/$name.gcvm.txt" | head -5; fail=$((fail+1))
+  fi
+  if [ "$HAVE_VME" != 1 ]; then return; fi
+  OBERON_PATH="$OPATH" "$BIN/VM$EXE" "examples/$name.obc" > "tests/out/$name.gcvn.txt" 2>&1
+  sed -i 's/\\r$//' "tests/out/$name.gcvn.txt"
+  if diff -q "tests/expected/$name.vm.txt" "tests/out/$name.gcvn.txt" > /dev/null; then
+    echo "PASS-GCVN $name"; pass=$((pass+1))
+  else
+    echo "FAIL-GCVN $name (output differs)"; diff "tests/expected/$name.vm.txt" "tests/out/$name.gcvn.txt" | head -5; fail=$((fail+1))
+  fi
+}
+run_gcvmtest GcStress
+
 # ---- per-application properties file: X.props next to X.obc overrides oberon.prop per key;
 #      OBERON_HEAP env var wins over everything ----
 $BIN/obc$EXE examples/HeapProp.Mod -o tests/out/HeapProp.obc > /dev/null 2>&1

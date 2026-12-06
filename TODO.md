@@ -110,7 +110,7 @@
 ## 🗑️ GC précis à refs taguées — ✅ phases 1+3 faites le 06/12 (389/389), voir docs/GC.md §9
 
 - [x] Phase 1 : refs taguées partout (`MK_HEAP_ADDR` dans les cellules, NIL=0) dans la strate C — vm.c, rt.c, ob2c.c ; header tableau + `gtype` ; mark-sweep précis (racines = stack, frames+cref, globals, strRefs ; trace via `gTypes`/`gTagType` ; **`blkSize[]` pour le balayage contigu**, voir bug #2 dans GC.md §9) ; déclenchement à l'alloc (findFree → vmGC → findFree → grow×2)
-- [ ] Phase 2 : idem dans VM.Mod (GC en Oberon pur sur son tas invité) — VM.Mod est au layout stage B (header nd+3), le GC guest reste à faire
+- [x] Phase 2 : idem dans VM.Mod — fait le 06/12, GC conservateur `VmGC()` + `blk[]` (docs/GC.md §10), 391/391
 - [x] Phase 3 : OC.Mod — rien côté bytecode ; tas natif couvert par la phase 1 (OC.obc compile à l'identique sous GC)
 - [x] Tests : `examples/GcStress.Mod` (cycles sans DISPOSE, heapUsed=91 stable sur 200k allocs) + `PASS-GC` dans run_tests.sh + non-régression 389/389
 - [ ] Option filet : phase 0 GC conservateur sans changement de représentation

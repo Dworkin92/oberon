@@ -389,3 +389,16 @@ Tests : run complet 386/386 (les 8 phases, y compris VM.Mod/OC natifs).
 - Suite complète : **passed: 389 failed: 0** (32 exemples × 8 phases + PASS-OC byte-cmp +
   PASS-GC). OC.exe/VM.exe natifs reconstruits (OC.exe byte-identique au stage-0).
 - Phase 2 (GC en Oberon pur dans VM.Mod) : reste à faire.
+
+## 06/12/2026 — GC phase 2 : VmGC() dans VM.Mod (tas invité), 391/391
+
+- `VmGC()` en Oberon pur : mark-sweep **conservateur** (refs brutes côté guest) —
+  racines = stack/fcref/globals/strRefs/scratch, trace par scan des cellules des
+  objets marqués, en-tête valide = array (h0<0) | CLOSURE_TAG | FILE_TAG | tag record
+  1..tagCounter. Déclenchement dans HeapAlloc invité (findFree → VmGC → findFree →
+  grow×2) + SYSTEM.GC (115) appelle VmGC.
+- **`blk[]`** : vraie taille des blocs côté guest aussi (même bug de reste < 4 que la
+  phase 1) ; GrowHeap réalloue blk (copié), gcmark, gcw.
+- GcStress via VM.Mod/VM.exe : heapUsed=235 stable (vs 91 précis en C), keep OK,
+  déterministe. Nouveaux tests PASS-GCVM/PASS-GCVN + expected/GcStress.vm.txt.
+- Suite : **passed: 391 failed: 0**.

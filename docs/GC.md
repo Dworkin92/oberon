@@ -158,3 +158,21 @@ Bugs corrigés pendant la mise au point (ne pas régresser) :
 
 Résultat : `obvm OC.obc <ex>.Mod` compile à l'identique (byte-cmp OK), GcStress
 stable (heapUsed=91 sur 200k allocs cycliques), suite complète verte.
+
+## 10. Phase 2 faite le 06/12 — GC invité dans VM.Mod (391/391)
+
+`VmGC()` en Oberon pur dans `selfhost/VM.Mod`, déclenché dans le `HeapAlloc` invité
+(findFree → VmGC → findFree → grow×2) et via `SYSTEM.GC` (builtin 115) :
+
+- **Conservateur** (les refs du tas invité sont brutes, convention VM.Mod) : racine =
+  toute cellule (stack, `fcref`, `globals`, `strRefs`, `scratch`) dont la valeur
+  pointe vers un en-tête d'objet valide (`h0<0` array, `CLOSURE_TAG`, `FILE_TAG`,
+  ou tag record `1..tagCounter`) ; la trace scanne de même toutes les cellules des
+  objets marqués. Sûr, retenu par excès (d'où 235 vs 91 côté C).
+- **`blk[]`** : table latérale des vraies tailles de blocs (même leçon que la phase 1 :
+  `FindFree` prend parfois le bloc entier avec un reste < 4 cellules). Le sweep
+  s'appuie sur `blk[]`, jamais sur les headers objets (restés en n).
+- `GrowHeap` réalloue aussi `blk` (copié), `gcmark`, `gcw` (worklist).
+- Tests : `PASS-GCVM` (VM.Mod sur obvm) et `PASS-GCVN` (VM.exe natif) dans
+  run_tests.sh, attendu `tests/expected/GcStress.vm.txt` (heapUsed=235 stable,
+  `keep OK`) ; le C précis reste à 91 (`PASS-GC`). Suite : **391/391**.

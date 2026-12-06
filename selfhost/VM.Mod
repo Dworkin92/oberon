@@ -72,7 +72,7 @@ CONST
   B_SYS_ADR = 96; B_SYS_GET = 97; B_SYS_PUT = 98; B_SYS_VAL = 99;  (* ADR/GET/PUT/VAL, report §9.6 *)
   B_SYS_HEAPCAP = 100;  (* capacity of the guest heap in cells *)
   B_PROC_RUN = 101; B_PROC_CAPTURE = 102; B_PROC_PIPE = 103;  (* subprocesses (proc_glue.c) *)
-  B_SYS_GC = 115;  (* SYSTEM.GC(): force collection, returns heapUsed (guest GC = phase 2) *)
+  B_SYS_GC = 115;  (* SYSTEM.GC(): collecte le tas invité (VmGC, 06/12), retourne heapUsed *)
   B_NET_LISTEN = 104; B_NET_ACCEPT = 105; B_NET_CONNECT = 106; B_NET_UDPBIND = 107;
   B_NET_SEND = 108; B_NET_RECV = 109; B_NET_SENDTO = 110; B_NET_RECVFROM = 111;
   B_NET_CLOSE = 112; B_NET_TIMEOUT = 113; B_NET_GETPORT = 114;  (* module Net (net_glue.c) *)
@@ -97,6 +97,7 @@ TYPE HeapArr = POINTER TO ARRAY OF LONGINT;  (* 02/12: open array — NEW(heap, 
 VAR
   (* ---- guest memory ---- *)
   heap: HeapArr; heapCap: LONGINT; heapUsed: INTEGER; freeHead: INTEGER;
+  blk: HeapArr; gcmark: HeapArr; gcw: HeapArr; gcwN: INTEGER; gcTaken: INTEGER;  (* 06/12: GC invité — vraie taille des blocs, marques, worklist *)
   stack: ARRAY STACKSIZE OF LONGINT; sp: INTEGER;
   fmod, fproc, fpc, fbase, fslink: ARRAY FRAMES OF INTEGER;
   fextra, fcref: ARRAY FRAMES OF INTEGER;  (* closure support: extra frames to pop / closure object ref *)
@@ -262,20 +263,94 @@ END HeapFloor;
 
 (* grow the guest heap (same x2 growth as the C VM), up to MAXHEAP cells *)
 PROCEDURE GrowHeap(need: LONGINT);
-VAR nh: HeapArr; i: INTEGER; ncap: LONGINT;
+VAR nh, nb, nm, nw: HeapArr; i: INTEGER; ncap: LONGINT;
 BEGIN
   ncap := need * 2 + 1024;
   IF ncap > MAXHEAP THEN ncap := MAXHEAP END;
   IF need > ncap THEN msgbuf := "heap overflow (MAXHEAP)"; Fatal END;
-  NEW(nh, ncap);
+  NEW(nh, ncap); NEW(nb, ncap); NEW(nm, ncap); NEW(nw, ncap);
   i := 0; WHILE i < heapUsed DO nh[i] := heap[i]; INC(i) END;
+  i := 0; WHILE i < heapUsed DO nb[i] := blk[i]; INC(i) END;
   IF heap # NIL THEN DISPOSE(heap) END;
-  heap := nh; heapCap := ncap
+  IF blk # NIL THEN DISPOSE(blk) END;
+  heap := nh; blk := nb; gcmark := nm; gcw := nw; heapCap := ncap
 END GrowHeap;
 
 (* ---------- guest heap ---------- *)
+(* ---------- GC invité (06/12, phase 2) ----------
+   Mark-sweep conservateur sur le tas invité : les refs y sont brutes (convention
+   VM.Mod), donc toute cellule dont la valeur pointe vers un en-tête d'objet valide
+   est une racine potentielle. Sûr (ne libère jamais un vivant), retenu par excès.
+   blk[] = vraie taille de chaque bloc (findFree peut prendre un bloc entier avec un
+   reste < 4 : le header objet reste en n, d'où la table latérale, même leçon que la
+   phase 1 en C). Racines : stack, fcref, globals, strRefs, scratch. *)
+PROCEDURE IsObjH(h0: LONGINT): BOOLEAN;
+BEGIN
+  IF h0 < 0 THEN RETURN TRUE END;                                  (* array *)
+  IF (h0 = CLOSURE_TAG) OR (h0 = FILE_TAG) THEN RETURN TRUE END;
+  RETURN (h0 > 0) & (h0 <= tagCounter)                             (* record tag *)
+END IsObjH;
+
+PROCEDURE GcObjSize(o: INTEGER): INTEGER;  (* fallback si blk[o] = 0 *)
+VAR h0: LONGINT; nd, n, sz, off: INTEGER;
+BEGIN
+  h0 := heap[o];
+  IF h0 = 0 THEN RETURN SYSTEM.L2I(heap[o+1]) END;
+  IF h0 = CLOSURE_TAG THEN
+    n := SYSTEM.L2I(heap[o+3]); sz := 4; off := 4;
+    WHILE n > 0 DO nd := SYSTEM.L2I(heap[off]); sz := sz + 1 + nd; off := off + 1 + nd; DEC(n) END;
+    RETURN sz
+  END;
+  IF h0 < 0 THEN nd := SYSTEM.L2I(-h0); RETURN nd + 3 + SYSTEM.L2I(heap[o+nd+1]) END;
+  RETURN 2 + SYSTEM.L2I(heap[o+1])
+END GcObjSize;
+
+PROCEDURE GcMark1(v: LONGINT);
+VAR x: INTEGER;
+BEGIN
+  IF v <= 0 THEN RETURN END;
+  IF SYSTEM.LSH(v, -56) = 2 THEN v := SYSTEM.L2I(SYSTEM.BAND(v, MASK56)) END;  (* tagged heap addr on the stack *)
+  x := SYSTEM.L2I(v);
+  IF (x >= 1) & (x < heapUsed) & (gcmark[x] = 0) & IsObjH(heap[x]) THEN
+    gcmark[x] := 1; gcw[gcwN] := x; INC(gcwN)
+  END
+END GcMark1;
+
+PROCEDURE VmGC();
+VAR i, k, m, n, o: INTEGER;
+BEGIN
+  IF gcmark = NIL THEN RETURN END;
+  i := 0; WHILE i < heapUsed DO gcmark[i] := 0; INC(i) END;
+  gcwN := 0;
+  i := 0; WHILE i < sp DO GcMark1(stack[i]); INC(i) END;                    (* value stack *)
+  i := 0; WHILE i < fp DO GcMark1(fcref[i]); INC(i) END;                     (* closure refs *)
+  i := 0; WHILE i < globalsUsed DO GcMark1(globals[i]); INC(i) END;           (* guest globals *)
+  i := 0; WHILE i < 256 DO GcMark1(scratch[i]); INC(i) END;                  (* closure scratch *)
+  FOR m := 0 TO nmods-1 DO
+    FOR k := 0 TO MAXSTR-1 DO
+      IF strRefs[m, k] # 0 THEN GcMark1(strRefs[m, k]) END
+    END
+  END;
+  WHILE gcwN > 0 DO                                                          (* trace *)
+    DEC(gcwN); o := SYSTEM.L2I(gcw[gcwN]);
+    n := SYSTEM.L2I(blk[o]); IF n <= 0 THEN n := GcObjSize(o) END;
+    k := o + 1;
+    WHILE k < o + n DO GcMark1(heap[k]); INC(k) END
+  END;
+  freeHead := 0;                                                             (* sweep *)
+  i := 1;
+  WHILE i < heapUsed DO
+    n := SYSTEM.L2I(blk[i]); IF (n <= 0) OR (i + n > heapUsed) THEN n := GcObjSize(i) END;
+    IF gcmark[i] = 0 THEN
+      heap[i] := 0; heap[i+1] := n; heap[i+2] := freeHead; freeHead := i
+    END;
+    gcmark[i] := 0;
+    i := i + n
+  END
+END VmGC;
+
 (* first-fit on the free list, else bump. Free block: heap[h]=0, heap[h+1]=size, heap[h+2]=next *)
-PROCEDURE HeapAlloc(n: INTEGER): INTEGER;
+PROCEDURE FindFree(n: INTEGER): INTEGER;
 VAR h, i, prev, cur, size, next, rem: INTEGER;
 BEGIN
   prev := 0; cur := freeHead;
@@ -285,20 +360,33 @@ BEGIN
       next := SYSTEM.L2I(heap[cur+2]);
       IF size - n >= 4 THEN (* split: remainder stays free where the block was *)
         rem := cur + n;
-        heap[rem] := 0; heap[rem+1] := size - n; heap[rem+2] := next;
-        IF prev = 0 THEN freeHead := rem ELSE heap[prev+2] := rem END
+        heap[rem] := 0; heap[rem+1] := size - n; heap[rem+2] := next; blk[rem] := size - n;
+        IF prev = 0 THEN freeHead := rem ELSE heap[prev+2] := rem END;
+        gcTaken := n
       ELSE
-        IF prev = 0 THEN freeHead := next ELSE heap[prev+2] := next END
+        IF prev = 0 THEN freeHead := next ELSE heap[prev+2] := next END;
+        gcTaken := size   (* whole block: internal fragmentation, blk records the true size *)
       END;
-      h := cur;
+      h := cur; blk[h] := gcTaken;
       FOR i := 0 TO n-1 DO heap[h+i] := 0 END;
       RETURN h
     END;
     prev := cur; cur := SYSTEM.L2I(heap[cur+2])
   END;
-  IF heapUsed + n > heapCap THEN GrowHeap(heapUsed + n) END;
-  h := heapUsed; heapUsed := heapUsed + n;
-  FOR i := 0 TO n-1 DO heap[h+i] := 0 END;
+  RETURN 0
+END FindFree;
+
+PROCEDURE HeapAlloc(n: INTEGER): INTEGER;
+VAR h, i: INTEGER;
+BEGIN
+  h := FindFree(n);
+  IF h = 0 THEN VmGC(); h := FindFree(n) END;   (* GC (06/12): collect before growing *)
+  IF h = 0 THEN
+    IF heapUsed + n > heapCap THEN GrowHeap(heapUsed + n) END;
+    h := heapUsed; heapUsed := heapUsed + n; blk[h] := n;
+    FOR i := 0 TO n-1 DO heap[h+i] := 0 END;
+    RETURN h
+  END;
   RETURN h
 END;
 
@@ -306,6 +394,7 @@ PROCEDURE HeapFree(ref, size: INTEGER);
 BEGIN
   IF (ref <= 0) OR (size < 3) THEN msgbuf := "bad free"; Fatal END;
   IF heap[ref] = 0 THEN msgbuf := "double DISPOSE"; Fatal END;
+  blk[ref] := size;
   heap[ref] := 0; heap[ref+1] := size; heap[ref+2] := freeHead; freeHead := ref
 END;
 
@@ -1040,7 +1129,7 @@ BEGIN
   | 97: MemWrite(stack[base+1], MemRead(stack[base]))                         (* SYSTEM.GET *)
   | 98: MemWrite(stack[base], stack[base+1])                                  (* SYSTEM.PUT *)
   | 100: stack[base] := heapCap                                              (* SYSTEM.HEAPCAP: guest heap capacity (grows x2) *)
-  | 115: stack[base] := heapUsed                                            (* SYSTEM.GC: guest GC = phase 2; returns heapUsed *)
+  | 115: VmGC(); stack[base] := heapUsed                                     (* SYSTEM.GC (06/12): collecte le tas invité, retourne heapUsed *)
   | 101: RefToStr(stack[base], nm); stack[base] := SYSTEM.RUN(nm)            (* RUN(cmd): exit code *)
   | 102: RefToStr(stack[base], nm);                                           (* CAPTURE(cmd, VAR out, VAR err) *)
       stack[base] := SYSTEM.CAPTURE(nm, ob, eb);
@@ -2108,7 +2197,7 @@ BEGIN
   fp := 0; sp := 0; running := FALSE; haltCode := 0;
   InitHandlers();
   heap := NIL; heapCap := HeapFloor();   (* 02/12: tas extensible, floor from props/env *)
-  NEW(heap, heapCap);
+  NEW(heap, heapCap); NEW(blk, heapCap); NEW(gcmark, heapCap); NEW(gcw, heapCap);
   heapUsed := 1; heap[0] := 0;           (* cell 0 reserved: ref 0 = NIL *)
   LoadMod(name, dir);
 
