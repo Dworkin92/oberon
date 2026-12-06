@@ -145,7 +145,7 @@ void vmRun(VM *vm) {
         u32a = (uint32_t)code[pc] | ((uint32_t)code[pc+1] << 8) |
                ((uint32_t)code[pc+2] << 16) | ((uint32_t)code[pc+3] << 24);
         pc += 4;
-        push(vm, cur->strRefs[u32a]);
+        push(vm, MK_HEAP_ADDR(cur->strRefs[u32a]));
         break;
       case OP_LOAD_LOCAL: OPLABEL(OP_LOAD_LOCAL) case OP_STORE_LOCAL: OPLABEL(OP_STORE_LOCAL) case OP_ADDR_LOCAL: OPLABEL(OP_ADDR_LOCAL) {
         u32a = (uint32_t)code[pc] | ((uint32_t)code[pc+1] << 8) |
@@ -173,7 +173,7 @@ void vmRun(VM *vm) {
       }
       case OP_LOAD_AT: OPLABEL(OP_LOAD_AT) { Cell a = pop(vm); push(vm, memRead(vm, a)); break; }
       case OP_STORE_AT: OPLABEL(OP_STORE_AT) { Cell v = pop(vm); Cell a = pop(vm); memWrite(vm, a, v); break; }
-      case OP_TO_ADDR: OPLABEL(OP_TO_ADDR) { Cell r = pop(vm); push(vm, MK_HEAP_ADDR(r)); break; }
+      case OP_TO_ADDR: OPLABEL(OP_TO_ADDR) { Cell r = pop(vm); push(vm, (r && !IS_HEAP_REF(r)) ? MK_HEAP_ADDR(r) : r); break; }
       case OP_IADD: OPLABEL(OP_IADD) { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a + (int32_t)b)); break; }
       case OP_ISUB: OPLABEL(OP_ISUB) { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a - (int32_t)b)); break; }
       case OP_IMUL: OPLABEL(OP_IMUL) { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a * (int32_t)b)); break; }
@@ -355,12 +355,13 @@ void vmRun(VM *vm) {
         Cell acc = pop(vm);
         Cell ref = pop(vm);
         if (ref == 0) vmRuntimeError(vm, "nil pointer dereference");
-        Cell tag = vm->heap[ref];
+        int r = HEAP_IDX(ref);
+        Cell tag = vm->heap[r];
         if (tag >= 0) vmRuntimeError(vm, "indexing non-array");
         int ndim = (int)-tag;
-        Cell total = vm->heap[ref + ndim + 1];
+        Cell total = vm->heap[r + ndim + 1];
         if (acc < 0 || acc >= total) vmRuntimeError(vm, "index out of range");
-        push(vm, MK_HEAP_ADDR(ref + ndim + 2 + acc));
+        push(vm, MK_HEAP_ADDR(r + ndim + 2 + acc));
         break;
       }
       case OP_LEN: OPLABEL(OP_LEN) {
@@ -369,11 +370,12 @@ void vmRun(VM *vm) {
         pc += 4;
         Cell ref = pop(vm);
         if (ref == 0) vmRuntimeError(vm, "LEN of nil");
-        Cell tag = vm->heap[ref];
+        int r = HEAP_IDX(ref);
+        Cell tag = vm->heap[r];
         if (tag >= 0) vmRuntimeError(vm, "LEN of non-array");
         int ndim = (int)-tag;
         if ((int)u32a < 0 || (int)u32a >= ndim) vmRuntimeError(vm, "bad LEN dimension");
-        push(vm, vm->heap[ref + 1 + u32a]);
+        push(vm, vm->heap[r + 1 + u32a]);
         break;
       }
       case OP_ISTYPE: OPLABEL(OP_ISTYPE) case OP_CHECKTYPE: OPLABEL(OP_CHECKTYPE) {
@@ -386,7 +388,7 @@ void vmRun(VM *vm) {
         Cell ref = pop(vm);
         int ok = 0;
         if (ref != 0) {
-          int t = (int)vm->heap[ref];
+          int t = (int)vm->heap[HEAP_IDX(ref)];
           while (t > 0) {
             if (t == tag) { ok = 1; break; }
             t = vmTagBase[t];
@@ -414,14 +416,15 @@ void vmRun(VM *vm) {
         Cell dstRef = pop(vm);
         Cell srcRef = pop(vm);
         if (srcRef == 0 || dstRef == 0) vmRuntimeError(vm, "COPY with nil array");
-        int snd = (int)-vm->heap[srcRef];
-        int dnd = (int)-vm->heap[dstRef];
-        int stot = (int)vm->heap[srcRef + snd + 1];
-        int dtot = (int)vm->heap[dstRef + dnd + 1];
+        int sr = HEAP_IDX(srcRef), dr = HEAP_IDX(dstRef);
+        int snd = (int)-vm->heap[sr];
+        int dnd = (int)-vm->heap[dr];
+        int stot = (int)vm->heap[sr + snd + 1];
+        int dtot = (int)vm->heap[dr + dnd + 1];
         int n = stot < dtot ? stot : dtot;
         int shdr = snd + 2, dhdr = dnd + 2;
         for (int i = 0; i < n; i++)
-          vm->heap[dstRef + dhdr + i] = vm->heap[srcRef + shdr + i];
+          vm->heap[dr + dhdr + i] = vm->heap[sr + shdr + i];
         break;
       }
       case OP_AADD: OPLABEL(OP_AADD) { Cell b = pop(vm), a = pop(vm); push(vm, a + b); break; }

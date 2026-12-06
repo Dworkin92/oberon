@@ -20,7 +20,7 @@ void vmSetArgs(int argc, char **argv) { sysArgc = argc; sysArgv = argv; }
 /* read a char-array ref (or string literal) into a C string */
 static void refToStr(VM *vm, Cell ref, char *buf, int max) {
   int n = 0;
-  if (ref) {
+  if (ref) { ref = HEAP_IDX(ref);
     int ndim = (int)-vm->heap[ref];
     int total = (int)vm->heap[ref + ndim + 1];
     int hdr = ndim + 2;
@@ -36,7 +36,7 @@ static void refToStr(VM *vm, Cell ref, char *buf, int max) {
 /* read up to max bytes from a guest char/byte array ref into a C buffer; returns count */
 static long refToBuf(VM *vm, Cell ref, char *buf, long max) {
   long n = 0;
-  if (ref) {
+  if (ref) { ref = HEAP_IDX(ref);
     int ndim = (int)-vm->heap[ref];
     int total = (int)vm->heap[ref + ndim + 1];
     int hdr = ndim + 2;
@@ -48,7 +48,7 @@ static long refToBuf(VM *vm, Cell ref, char *buf, long max) {
 
 /* write n bytes from a C buffer into a guest char/byte array (VAR slot address) */
 static void bufToRef(VM *vm, Cell slotAddr, const char *buf, long n) {
-  Cell ref = memRead(vm, slotAddr);
+  Cell ref = HEAP_IDX(memRead(vm, slotAddr));
   if (!ref) vmRuntimeError(vm, "array is NIL");
   int ndim = (int)-vm->heap[ref];
   int total = (int)vm->heap[ref + ndim + 1];
@@ -59,7 +59,7 @@ static void bufToRef(VM *vm, Cell slotAddr, const char *buf, long n) {
 
 /* write a C string into a guest char array (via its VAR slot address), NUL-terminated, truncated */
 static void strToArray(VM *vm, Cell slotAddr, const char *s) {
-  Cell ref = memRead(vm, slotAddr);
+  Cell ref = HEAP_IDX(memRead(vm, slotAddr));
   if (!ref) vmRuntimeError(vm, "string array is NIL");
   int ndim = (int)-vm->heap[ref];
   int total = (int)vm->heap[ref + ndim + 1];
@@ -81,14 +81,16 @@ static int fileAlloc(VM *vm, FILE *fp) {
       vm->heap[h + 1] = 2;
       vm->heap[h + 2] = handle;
       vm->heap[h + 3] = 0;
-      return h; /* the File value (ref) */
+      return MK_HEAP_ADDR(h); /* the File value (tagged ref) */
     }
   fclose(fp);
   return 0;
 }
 
 static FILE *fileOf(VM *vm, Cell ref) {
-  if (!ref || vm->heap[ref] != FILE_TAG) return NULL;
+  if (!ref) return NULL;
+  ref = HEAP_IDX(ref);
+  if (vm->heap[ref] != FILE_TAG) return NULL;
   int handle = (int)vm->heap[ref + 2];
   if (handle < 1 || handle > 256) return NULL;
   return fileTab[handle - 1];
@@ -159,7 +161,7 @@ int allocArrayObj(VM *vm, Type *t) {
   vm->heap[h] = -t->ndim;
   for (int i = 0; i < t->ndim; i++) vm->heap[h + 1 + i] = t->dims[i];
   vm->heap[h + t->ndim + 1] = cells;
-  return h;
+  return MK_HEAP_ADDR(h);
 }
 
 /* OP_NEW: allocate for a pointer type (record or fixed array pointee) */
@@ -176,7 +178,7 @@ Cell rtNew(VM *vm, int lmod, int typeidx) {
     int h = heapAlloc(vm, 2 + size);
     vm->heap[h] = tag;
     vm->heap[h + 1] = size;
-    return h;
+    return MK_HEAP_ADDR(h);
   }
   if (to->kind == TK_ARRAY) {
     if (to->isOpen) vmRuntimeError(vm, "NEW on open array pointer");
@@ -199,7 +201,7 @@ Cell rtNewDyn(VM *vm, int lmod, int typeidx, Cell n) {
   vm->heap[h] = -1;
   vm->heap[h + 1] = n;
   vm->heap[h + 2] = cells;
-  return h;
+  return MK_HEAP_ADDR(h);
 }
 
 /* OP_DISPOSE: free the object referenced by the pointer in slot `slotAddr`, set NIL */
@@ -209,6 +211,7 @@ void rtDispose(VM *vm, Cell slotAddr, int lmod, int typeidx) {
   Type *pt = tm->lm->types[typeidx];
   Cell ref = memRead(vm, slotAddr);
   if (ref != 0) {
+    ref = HEAP_IDX(ref);
     int size = 0;
     if (pt->kind == TK_POINTER && pt->to) {
       Type *to = pt->to;
@@ -259,7 +262,7 @@ Cell rtProcVal(VM *vm, int lmod, int pidx, int steps) {
     h[off++] = nl;
     for (int k = 0; k < nl; k++) h[off++] = vm->stack[f->base + k];
   }
-  return (Cell)ref;
+  return MK_HEAP_ADDR(ref);
 }
 
 /* OP_CALLP: indirect call through a procedure value.
@@ -468,7 +471,7 @@ static VMMod *loadModMem(VM *vm, LoadedModule *lm, const char *dir, int *tc) {
   for (int i = 0; i < lm->nstrings; i++) {
     int len = (int)strlen(lm->strings[i]);
     Type *st = mkArrayType(typeChar, 1, (int[]){len + 1});
-    int h = allocArrayObj(vm, st);
+    int h = HEAP_IDX(allocArrayObj(vm, st)); /* strRefs stays raw; CONST_S tags at push */
     int hdr = 1 + 2;
     for (int j = 0; j <= len; j++) vm->heap[h + hdr + j] = (unsigned char)lm->strings[i][j];
     m->strRefs[i] = h;
@@ -582,7 +585,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       putchar((int)(int32_t)arg[0]);
       break;
     case 3: { /* Out.String(s) */
-      Cell ref = arg[0];
+      Cell ref = HEAP_IDX(arg[0]);
       if (ref == 0) break;
       int ndim = (int)-vm->heap[ref];
       int total = (int)vm->heap[ref + ndim + 1];
@@ -618,7 +621,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     }
     case 8: { /* In.Line(VAR s) : s is array of char; arg is slot addr */
       Cell slotAddr = arg[0];
-      Cell ref = memRead(vm, slotAddr);
+      Cell ref = HEAP_IDX(memRead(vm, slotAddr));
       int ndim = (int)-vm->heap[ref];
       int total = (int)vm->heap[ref + ndim + 1];
       int hdr = ndim + 2;
@@ -666,7 +669,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     case 22: { /* Files.Close(f) */
       FILE *fp = fileOf(vm, arg[0]);
       if (fp) {
-        int handle = (int)vm->heap[arg[0] + 2];
+        int handle = (int)vm->heap[HEAP_IDX(arg[0]) + 2];
         fclose(fp);
         fileTab[handle - 1] = NULL;
       }
@@ -675,7 +678,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     case 23: { /* Files.ReadByte(f): INTEGER, -1 at EOF */
       FILE *fp = fileOf(vm, arg[0]);
       int c = fp ? fgetc(fp) : EOF;
-      if (c == EOF) vm->heap[arg[0] + 3] = 1;
+      if (c == EOF) vm->heap[HEAP_IDX(arg[0]) + 3] = 1;
       vm->stack[base] = c == EOF ? -1 : c;
       break;
     }
@@ -684,7 +687,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       break;
     case 25: { /* Files.Read(f, buf, len): INTEGER count — one char per heap cell */
       FILE *fp = fileOf(vm, arg[0]);
-      Cell ref = arg[1];
+      Cell ref = HEAP_IDX(arg[1]);
       int len = (int)(int32_t)arg[2];
       int n = 0;
       if (fp && ref) {
@@ -694,7 +697,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
         if (len > total) len = total;
         for (int i = 0; i < len; i++) {
           int c = fgetc(fp);
-          if (c == EOF) { vm->heap[arg[0] + 3] = 1; break; }
+          if (c == EOF) { vm->heap[HEAP_IDX(arg[0]) + 3] = 1; break; }
           vm->heap[ref + hdr + i] = c;
           n++;
         }
@@ -704,7 +707,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     }
     case 26: { /* Files.Write(f, buf, len) — one char per heap cell */
       FILE *fp = fileOf(vm, arg[0]);
-      Cell ref = arg[1];
+      Cell ref = HEAP_IDX(arg[1]);
       int len = (int)(int32_t)arg[2];
       if (fp && ref) {
         int ndim = (int)-vm->heap[ref];
@@ -718,7 +721,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     }
     case 27: { /* Files.Eof(f): BOOLEAN */
       FILE *fp = fileOf(vm, arg[0]);
-      int e = fp ? (vm->heap[arg[0] + 3] || feof(fp)) : 1;
+      int e = fp ? (vm->heap[HEAP_IDX(arg[0]) + 3] || feof(fp)) : 1;
       vm->stack[base] = e;
       break;
     }
@@ -794,7 +797,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       break;
     case 48: { /* SYSTEM.ARGV(i, VAR s): copy program arg i into char array s */
       Cell slotAddr = arg[1];
-      Cell ref = memRead(vm, slotAddr);
+      Cell ref = HEAP_IDX(memRead(vm, slotAddr));
       if (!ref) vmRuntimeError(vm, "ARGV: NIL array");
       int ndim = (int)-vm->heap[ref];
       int total = (int)vm->heap[ref + ndim + 1];
@@ -876,8 +879,8 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     case 102: { /* SYSTEM.CAPTURE(cmd, VAR out, VAR err): LONGINT — capture stdout/stderr */
       char cmd[1024];
       refToStr(vm, arg[0], cmd, sizeof cmd);
-      Cell outRef = memRead(vm, arg[1]);
-      Cell errRef = memRead(vm, arg[2]);
+      Cell outRef = HEAP_IDX(memRead(vm, arg[1]));
+      Cell errRef = HEAP_IDX(memRead(vm, arg[2]));
       int outCap = outRef ? (int)vm->heap[outRef + (-(int)vm->heap[outRef]) + 1] : 0;
       int errCap = errRef ? (int)vm->heap[errRef + (-(int)vm->heap[errRef]) + 1] : 0;
       char *ob = (char *)malloc(outCap > 0 ? outCap : 1);
@@ -936,8 +939,8 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
       char cmd[1024], in[65536];
       refToStr(vm, arg[0], cmd, sizeof cmd);
       refToStr(vm, arg[1], in, sizeof in);
-      Cell outRef = memRead(vm, arg[2]);
-      Cell errRef = memRead(vm, arg[3]);
+      Cell outRef = HEAP_IDX(memRead(vm, arg[2]));
+      Cell errRef = HEAP_IDX(memRead(vm, arg[3]));
       int outCap = outRef ? (int)vm->heap[outRef + (-(int)vm->heap[outRef]) + 1] : 0;
       int errCap = errRef ? (int)vm->heap[errRef + (-(int)vm->heap[errRef]) + 1] : 0;
       char *ob = (char *)malloc(outCap > 0 ? outCap : 1);

@@ -353,3 +353,15 @@ frames (+cref closures), globals, strRefs. Déclenchement à l'alloc, croissance
 dernier recours. Phases : 1) strate C, 2) VM.Mod en Oberon pur, 3) rien côté OC.Mod.
 Tests prévus : GcStress (cycles sans DISPOSE), non-régression 8 phases, DISPOSE+GC mixte.
 Option filet : GC conservateur (phase 0) sans changement de représentation.
+
+## 06/12/2026 — GC phase 1, stage A : refs de tas taguées partout (386/386 ✅)
+
+Règle : une cellule contenant une ref de tas contient toujours `MK_HEAP_ADDR(idx)`
+(`TAG_HEAP` octet haut, NIL=0) ; strip via `HEAP_IDX()` avant d'indexer `heap[]`.
+Modifié : ob.h (MASK56/HEAP_IDX/IS_HEAP_REF), vm.c (CONST_S, TO_ADDR, NEW/NEW_DYN/
+ALLOC_ARRAY, ELEM_ADDR, LEN, ISTYPE/CHECKTYPE, COPY_STR), rt.c (refToStr/refToBuf/
+bufToRef/strToArray, fileAlloc/fileOf, allocArrayObj/rtNew/rtNewDyn renvoient tagué,
+rtDispose strip, rtProcVal closure taguée, builtins 3/8/23/25/26/27/48/102/103),
+ffi_glue.c (refToCStr/cStrToRef), ob2c.c (émission C idem), OC.Mod (émetteur C idem).
+`strRefs` reste brut (tagué au push par CONST_S). Le format .obc ne change pas.
+Tests : run complet 386/386 (les 8 phases, y compris VM.Mod/OC natifs).

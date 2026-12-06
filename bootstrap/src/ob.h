@@ -64,6 +64,13 @@ enum {
 #define MK_STACK_ADDR(idx)   ((Cell)(uint64_t)(idx))
 #define MK_GLOBAL_ADDR(mod, off) ((Cell)(((uint64_t)TAG_GLOBAL << 56) | ((uint64_t)(mod) << 48) | (uint64_t)(off)))
 #define MK_HEAP_ADDR(idx)    ((Cell)(((uint64_t)TAG_HEAP << 56) | (uint64_t)(idx)))
+/* GC phase 1 (06/12): heap references stored in cells are ALWAYS tagged (TAG_HEAP);
+   NIL = 0. Strip with HEAP_IDX before indexing heap[]; tag with MK_HEAP_ADDR when
+   storing a ref into a cell. Same bit pattern as a heap *address*, so memRead/
+   memWrite work unchanged on tagged refs. */
+#define MASK56               0x00FFFFFFFFFFFFFFULL
+#define HEAP_IDX(c)          ((int)((uint64_t)(c) & MASK56))
+#define IS_HEAP_REF(c)       (ADDR_TAG(c) == TAG_HEAP)
 /* Procedure value: [tag 0x03][gid 8 bits][proc index 32 bits] */
 #define MK_PROC(g, p)        ((Cell)(((uint64_t)TAG_PROC << 56) | ((uint64_t)(g) << 48) | (uint64_t)(uint32_t)(p)))
 #define PROC_GID(c)          ((int)(((uint64_t)(c) >> 48) & 0xFF))

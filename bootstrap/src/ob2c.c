@@ -119,7 +119,7 @@ static void emitProc(int gid, int pidx, LProc *lp) {
       }
       case OP_CONST_S:
         a = rd32(c, &pc);
-        E("  push(vm, cur->strRefs[%uu]);\n", a);
+        E("  push(vm, MK_HEAP_ADDR(cur->strRefs[%uu]));\n", a);
         break;
       case OP_LOAD_LOCAL: case OP_STORE_LOCAL: case OP_ADDR_LOCAL: {
         a = rd32(c, &pc);
@@ -143,7 +143,7 @@ static void emitProc(int gid, int pidx, LProc *lp) {
       }
       case OP_LOAD_AT:   E("  { Cell a = pop(vm); push(vm, memRead(vm, a)); }\n"); break;
       case OP_STORE_AT:  E("  { Cell v = pop(vm); Cell a = pop(vm); memWrite(vm, a, v); }\n"); break;
-      case OP_TO_ADDR:   E("  { Cell r = pop(vm); push(vm, MK_HEAP_ADDR(r)); }\n"); break;
+      case OP_TO_ADDR:   E("  { Cell r = pop(vm); push(vm, (r && !IS_HEAP_REF(r)) ? MK_HEAP_ADDR(r) : r); }\n"); break;
       case OP_IADD: E("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a + (int32_t)b)); }\n"); break;
       case OP_ISUB: E("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a - (int32_t)b)); }\n"); break;
       case OP_IMUL: E("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a * (int32_t)b)); }\n"); break;
@@ -287,21 +287,21 @@ static void emitProc(int gid, int pidx, LProc *lp) {
       case OP_ELEM_ADDR:
         E("  { Cell acc = pop(vm); Cell ref = pop(vm);\n"
           "    if (ref == 0) vmRuntimeError(vm, \"nil pointer dereference\");\n"
-          "    Cell tag = vm->heap[ref];\n"
+          "    int r = HEAP_IDX(ref); Cell tag = vm->heap[r];\n"
           "    if (tag >= 0) vmRuntimeError(vm, \"indexing non-array\");\n"
-          "    int ndim = (int)-tag; Cell total = vm->heap[ref + ndim + 1];\n"
+          "    int ndim = (int)-tag; Cell total = vm->heap[r + ndim + 1];\n"
           "    if (acc < 0 || acc >= total) vmRuntimeError(vm, \"index out of range\");\n"
-          "    push(vm, MK_HEAP_ADDR(ref + ndim + 2 + acc)); }\n");
+          "    push(vm, MK_HEAP_ADDR(r + ndim + 2 + acc)); }\n");
         break;
       case OP_LEN: {
         a = rd32(c, &pc);
         E("  { uint32_t d = %uu; Cell ref = pop(vm);\n"
           "    if (ref == 0) vmRuntimeError(vm, \"LEN of nil\");\n"
-          "    Cell tag = vm->heap[ref];\n"
+          "    int r = HEAP_IDX(ref); Cell tag = vm->heap[r];\n"
           "    if (tag >= 0) vmRuntimeError(vm, \"LEN of non-array\");\n"
           "    int ndim = (int)-tag;\n"
           "    if ((int)d < 0 || (int)d >= ndim) vmRuntimeError(vm, \"bad LEN dimension\");\n"
-          "    push(vm, vm->heap[ref + 1 + d]); }\n", a);
+          "    push(vm, vm->heap[r + 1 + d]); }\n", a);
         break;
       }
       case OP_ISTYPE: case OP_CHECKTYPE: {
@@ -309,7 +309,7 @@ static void emitProc(int gid, int pidx, LProc *lp) {
         a = rd32(c, &pc);
         E("  { VMMod *tm = vm->mods[cur->map[%d]]; int tag = tm->rtTag[%uu];\n"
           "    Cell ref = pop(vm); int ok = 0;\n"
-          "    if (ref != 0) { int t = (int)vm->heap[ref];\n"
+          "    if (ref != 0) { int t = (int)vm->heap[HEAP_IDX(ref)];\n"
           "      while (t > 0) { if (t == tag) { ok = 1; break; } t = vmTagBase[t]; } }\n", lmod, a);
         if (op == OP_CHECKTYPE)
           E("    if (!ok) vmRuntimeError(vm, \"type guard failed\"); push(vm, ref); }\n");
@@ -326,11 +326,12 @@ static void emitProc(int gid, int pidx, LProc *lp) {
       case OP_COPY_STR:
         E("  { Cell dstRef = pop(vm); Cell srcRef = pop(vm);\n"
           "    if (srcRef == 0 || dstRef == 0) vmRuntimeError(vm, \"COPY with nil array\");\n"
-          "    int snd = (int)-vm->heap[srcRef]; int dnd = (int)-vm->heap[dstRef];\n"
-          "    int stot = (int)vm->heap[srcRef + snd + 1]; int dtot = (int)vm->heap[dstRef + dnd + 1];\n"
+          "    int sr = HEAP_IDX(srcRef), dr = HEAP_IDX(dstRef);\n"
+          "    int snd = (int)-vm->heap[sr]; int dnd = (int)-vm->heap[dr];\n"
+          "    int stot = (int)vm->heap[sr + snd + 1]; int dtot = (int)vm->heap[dr + dnd + 1];\n"
           "    int nn = stot < dtot ? stot : dtot;\n"
           "    int shdr = snd + 2, dhdr = dnd + 2;\n"
-          "    for (int i = 0; i < nn; i++) vm->heap[dstRef + dhdr + i] = vm->heap[srcRef + shdr + i]; }\n");
+          "    for (int i = 0; i < nn; i++) vm->heap[dr + dhdr + i] = vm->heap[sr + shdr + i]; }\n");
         break;
       case OP_AADD: E("  { Cell b = pop(vm), a = pop(vm); push(vm, a + b); }\n"); break;
       case OP_LADD: E("  { Cell b = pop(vm), a = pop(vm); push(vm, a + b); }\n"); break;

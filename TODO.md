@@ -99,7 +99,7 @@
   - [x] `ProcRun.Mod` : variante `sh -c` via GETENV("OS") — sortie identique Win/Linux
 - [x] ffi_glue.c POSIX validée (dlopen libsqlite3.so.0, SqlDemo OK)
 - [x] proc_glue.c POSIX validée (fork/dup2/sh -c, ProcRun OK)
-- [ ] Optionnel : WSL2 + `apt install libsdl2-dev` pour préparer le projet `oberon-gui`
+- [x] Optionnel : WSL2 + `apt install libsdl2-dev` pour préparer le projet `oberon-gui`
 
 ## 🌀 Concurrence / coroutines — décision en attente (05/12, après relecture de Ben-Ari « Principles of Concurrent Programming »)
 

@@ -141,6 +141,7 @@ static Cell callCA(VM *vm, Cell fn, int n, Cell argsPtr) {
 static void refToCStr(VM *vm, Cell ref, char *buf, int max) {
   int n = 0;
   if (ref) {
+    ref = HEAP_IDX(ref);
     int ndim = (int)-vm->heap[ref];
     int total = (int)vm->heap[ref + ndim + 1];
     int hdr = ndim + 2;
@@ -155,7 +156,7 @@ static void refToCStr(VM *vm, Cell ref, char *buf, int max) {
 
 /* C string -> cell-array ; slotAddr = adresse du slot de la variable tableau */
 static void cStrToRef(VM *vm, Cell slotAddr, const char *s) {
-  Cell ref = memRead(vm, slotAddr);
+  Cell ref = HEAP_IDX(memRead(vm, slotAddr));
   if (!ref) return;
   int ndim = (int)-vm->heap[ref];
   int total = (int)vm->heap[ref + ndim + 1];

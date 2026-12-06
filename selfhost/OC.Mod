@@ -3565,7 +3565,7 @@ BEGIN
         WS("  push(vm, (Cell)(int64_t)UINT64_C(0x"); CH(a); CS("));")
     | OP_CONST_S:
         a := Rd32(pc);
-        WS("  push(vm, cur->strRefs["); CI(a); CS("]);")
+        WS("  push(vm, MK_HEAP_ADDR(cur->strRefs["); CI(a); CS("]));")
     | OP_LOAD_LOCAL, OP_STORE_LOCAL, OP_ADDR_LOCAL:
         a := Rd32(pc);
         ld := SYSTEM.L2I(a DIV 65536); off := SYSTEM.L2I(a MOD 65536);
@@ -3589,7 +3589,7 @@ BEGIN
         END
     | OP_LOAD_AT:   CS("  { Cell a = pop(vm); push(vm, memRead(vm, a)); }")
     | OP_STORE_AT:  CS("  { Cell v = pop(vm); Cell a = pop(vm); memWrite(vm, a, v); }")
-    | OP_TO_ADDR:   CS("  { Cell r = pop(vm); push(vm, MK_HEAP_ADDR(r)); }")
+    | OP_TO_ADDR:   CS("  { Cell r = pop(vm); push(vm, (r && !IS_HEAP_REF(r)) ? MK_HEAP_ADDR(r) : r); }")
     | OP_IADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a + (int32_t)b)); }")
     | OP_ISUB: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a - (int32_t)b)); }")
     | OP_IMUL: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a * (int32_t)b)); }")
@@ -3710,26 +3710,26 @@ BEGIN
     | OP_ELEM_ADDR:
         CS("  { Cell acc = pop(vm); Cell ref = pop(vm);");
         CS("    if (ref == 0) vmRuntimeError(vm, ""nil pointer dereference"");");
-        CS("    Cell tag = vm->heap[ref];");
+        CS("    int r = HEAP_IDX(ref); Cell tag = vm->heap[r];");
         CS("    if (tag >= 0) vmRuntimeError(vm, ""indexing non-array"");");
-        CS("    int ndim = (int)-tag; Cell total = vm->heap[ref + ndim + 1];");
+        CS("    int ndim = (int)-tag; Cell total = vm->heap[r + ndim + 1];");
         CS("    if (acc < 0 || acc >= total) vmRuntimeError(vm, ""index out of range"");");
-        CS("    push(vm, MK_HEAP_ADDR(ref + ndim + 2 + acc)); }")
+        CS("    push(vm, MK_HEAP_ADDR(r + ndim + 2 + acc)); }")
     | OP_LEN:
         a := Rd32(pc);
         WS("  { uint32_t d = "); CI(a); CS("; Cell ref = pop(vm);");
         CS("    if (ref == 0) vmRuntimeError(vm, ""LEN of nil"");");
-        CS("    Cell tag = vm->heap[ref];");
+        CS("    int r = HEAP_IDX(ref); Cell tag = vm->heap[r];");
         CS("    if (tag >= 0) vmRuntimeError(vm, ""LEN of non-array"");");
         CS("    int ndim = (int)-tag;");
         CS("    if ((int)d < 0 || (int)d >= ndim) vmRuntimeError(vm, ""bad LEN dimension"");");
-        CS("    push(vm, vm->heap[ref + 1 + d]); }")
+        CS("    push(vm, vm->heap[r + 1 + d]); }")
     | OP_ISTYPE, OP_CHECKTYPE:
         b := ORD(cBuf[pc]); INC(pc); a := Rd32(pc);
         WS("  { VMMod *tm = vm->mods[cur->map["); CI(b); CS("]];");
         WS("    int tag = tm->rtTag["); CI(a); CS("];");
         CS("    Cell ref = pop(vm); int ok = 0;");
-        CS("    if (ref != 0) { int t = (int)vm->heap[ref];");
+        CS("    if (ref != 0) { int t = (int)vm->heap[HEAP_IDX(ref)];");
         CS("      while (t > 0) { if (t == tag) { ok = 1; break; } t = vmTagBase[t]; } }");
         IF op = OP_CHECKTYPE THEN
           CS("    if (!ok) vmRuntimeError(vm, ""type guard failed""); push(vm, ref); }")
@@ -3743,11 +3743,12 @@ BEGIN
     | OP_COPY_STR:
         CS("  { Cell dstRef = pop(vm); Cell srcRef = pop(vm);");
         CS("    if (srcRef == 0 || dstRef == 0) vmRuntimeError(vm, ""COPY with nil array"");");
-        CS("    int snd = (int)-vm->heap[srcRef]; int dnd = (int)-vm->heap[dstRef];");
-        CS("    int stot = (int)vm->heap[srcRef + snd + 1]; int dtot = (int)vm->heap[dstRef + dnd + 1];");
+        CS("    int sr = HEAP_IDX(srcRef), dr = HEAP_IDX(dstRef);");
+        CS("    int snd = (int)-vm->heap[sr]; int dnd = (int)-vm->heap[dr];");
+        CS("    int stot = (int)vm->heap[sr + snd + 1]; int dtot = (int)vm->heap[dr + dnd + 1];");
         CS("    int nn = stot < dtot ? stot : dtot;");
         CS("    int shdr = snd + 2, dhdr = dnd + 2;");
-        CS("    for (int i = 0; i < nn; i++) vm->heap[dstRef + dhdr + i] = vm->heap[srcRef + shdr + i]; }")
+        CS("    for (int i = 0; i < nn; i++) vm->heap[dr + dhdr + i] = vm->heap[sr + shdr + i]; }")
     | OP_AADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a + b); }")
     | OP_LADD: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a + b); }")
     | OP_LSUB: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a - b); }")
