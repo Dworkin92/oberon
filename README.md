@@ -50,6 +50,7 @@ Ce compilateur est à plusieurs niveaux :
 Pour vous aider :
 > 📖 **Référence du langage** (grammaire EBNF, types, statements, modules
 > `Out`/`In`/`Files`/`SYSTEM`, extensions, limitations) : [`docs/LANGAGE.md`](docs/LANGAGE.md)
+> - Référence module par module : [`docs/modules/`](docs/modules/README.md)
 >
 > 🗺️ **Feuille de route d'auto-hébergement** (module `SYSTEM`, dispatch rapide
 > par computed goto / variables procédurales, superinstructions, VM puis

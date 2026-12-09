@@ -219,6 +219,7 @@ Label = ConstExpr [ ".." ConstExpr ] | QualType   (* CASE de type si le sélecte
 | `HALT(n)` | INTEGER | termine la VM avec code de sortie `n` |
 
 ## 6. Modules prédéfinis (builtins)
+>Référence détaillée module par module (types, constantes, procédures, exemples) : **[docs/modules/](modules/README.md)**.
 
 ### `Out` — sortie standard
 `Out.Int(x, w)`, `Out.Real(x, w)`, `Out.Char(c)`, `Out.String(s)`,
