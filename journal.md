@@ -415,3 +415,14 @@ Tests : run complet 386/386 (les 8 phases, y compris VM.Mod/OC natifs).
 - Suite `bootstrap/tests/run_tests.sh` sous WSL2 : **passed: 389 failed: 0**
   (toutes les phases dont PASS-GC/GCVM/GCVN et SqlDemo via libsqlite3 système).
   391 sous Windows (2 phases PASS-OC/OCN en plus dues à un .obc résiduel Windows).
+
+## 09/12/2026 — mesures de perfs (Windows, GC actif)
+
+- Queens : obvm C **62 ms** (64–70 ms avec `OBERON_NOGC=1` → coût GC négligeable),
+  VM.Mod sur obvm ~2,5 s, VM.exe natif ~2,2 s.
+- GcStress (400k allocs cycliques + GC) : **135 ms** sur obvm, heapUsed borné à 91.
+- Auto-compilation OC.Mod par OC sur obvm : **1,5 s** (contre 73 ms pour le compilateur
+  C obc) — les 53 s mesurés avant la correction du sweep (blkSize) étaient le GC
+  cassé qui re-croissait le tas à chaque alloc.
+- Knob de diagnostic ajouté : `OBERON_NOGC=1` désactive le déclenchement du GC à
+  l'alloc (rt.c heapAlloc) — utile pour mesurer/comparer, inerte sinon.

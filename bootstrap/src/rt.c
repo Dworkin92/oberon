@@ -144,7 +144,7 @@ static int findFree(VM *vm, int n, int *outSize) {
 int heapAlloc(VM *vm, int n) {
   int taken = 0;
   int h = findFree(vm, n, &taken);
-  if (!h) { vmGC(vm); h = findFree(vm, n, &taken); }   /* GC (06/12): collect before growing */
+  if (!h && !getenv("OBERON_NOGC")) { vmGC(vm); h = findFree(vm, n, &taken); }   /* GC (06/12): collect before growing; OBERON_NOGC=1 diagnostic */
   if (!h) {
     if (vm->heapUsed + (size_t)n > vm->heapCap) {
       size_t oldCap = vm->heapCap;
