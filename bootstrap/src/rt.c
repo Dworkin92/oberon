@@ -190,7 +190,7 @@ static void gcMarkObj(VM *vm, int idx, int **wl, int *nwl, int *cap) {
 }
 static void gcTraceType(VM *vm, Type *t, long base, int **wl, int *nwl, int *cap) {
   if (!t) return;
-  if (t->kind == TK_POINTER) {
+  if (t->kind == TK_POINTER || t->kind == TK_ANY) {
     Cell c = vm->heap[base];
     if (c && IS_HEAP_REF(c)) gcMarkObj(vm, HEAP_IDX(c), wl, nwl, cap);
   } else if (t->kind == TK_RECORD) {

@@ -25,7 +25,7 @@ void initBasicTypes(void) {
   typeAnyPointer = newType(TK_POINTER);
   strcpy(typeAnyPointer->name, "ANYPOINTER");
   typeAnyPointer->anyPointer = 1;
-  typeAny = newType(TK_UNDEF);
+  typeAny = newType(TK_ANY);
   strcpy(typeAny->name, "ANY");
   typeAny->anyType = 1;
   typeProc0 = newType(TK_PROC); /* PROCEDURE() with no params/result: for PROCV/PROCC casts */
@@ -82,7 +82,7 @@ int typeEquals(Type *a, Type *b) {
 
 int typeAssignable(Type *dst, Type *src) {
   if (!dst || !src) return 0;
-  if (dst->anyType) return 1; /* marker ANY accepts anything */
+  if (dst->anyType || dst->kind == TK_ANY) return 1; /* ANY cell accepts anything (09/12) */
   if (typeEquals(dst, src)) return 1;
   if (dst->kind == TK_POINTER && src->kind == TK_NIL) return 1;
   if (dst->kind == TK_PROC && src->kind == TK_NIL) return 1; /* NIL assignable to proc var */

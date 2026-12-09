@@ -70,6 +70,7 @@ Opcode `OP_NEW_DYN` = 96 (append-only). Test : `examples/NewN.Mod`.
 | `INTEGER` | entier signé 32 bits (wraparound) | cellule 64 bits, tronqué à 32 bits |
 | `LONGINT` **(ext)** | entier signé 64 bits | cellule 64 bits |
 | `BYTE` (Oberon-07) | entier 0..255, compatible `INTEGER` dans les deux sens ; contrôle de domaine à l'assignation/param/RETURN (trap si hors plage) | cellule 64 bits |
+| `ANY` **(ext 09/12)** | cellule 64 bits acceptant **toute** valeur (INTEGER, LONGINT, REAL bits, string, pointeur, proc-val — les refs heap restent taguées) ; lecture typée par `SYSTEM.VAL(T, v)` ; `ANY = ANY` compare les cellules ; tracée par le GC comme un pointeur | cellule 64 bits |
 | `REAL` | double précision IEEE | 8 octets |
 | `BOOLEAN` | `TRUE` / `FALSE` | 0/1 |
 | `CHAR` | point de code | entier |
@@ -398,6 +399,7 @@ le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances
 11. **Types procéduraux / variables procédurales + closures (ext)** : `TYPE P = PROCEDURE (x: INTEGER): INTEGER; VAR f: P;` — `f := MaProc;`, `f(3)`, `f = NIL`, passage en argument, `RETURN MaProc`. Opcodes `OP_PROCVAL` (88, **3 opérandes u32** : lmod, proc, steps) / `OP_CALLP` (89) ; valeur simple = cellule taguée `0x03` [gid 8 bits][proc 32 bits], closure = objet heap `CLOSURE_TAG` (snapshot des frames capturées + réécriture au retour). C'est la base du **threaded code** de la VM en Oberon.
 12. **Casts bit-à-bit (ext)** : `PROCV(x: LONGINT): PROCEDURE()` et `PROCC(p: PROCEDURE()): LONGINT` — identités sans code émis, utiles pour stocker des valeurs procédurales dans des `ARRAY OF LONGINT` (threaded code de `VM.Mod`).
 13. **Module `Net` (sockets TCP/UDP, ext)** : voir section 6 ci-dessus ; codec XDR pur Oberon dans `lib/Xdr.Mod`. Fonctionne dans les 3 strates (VM C, `VM.Mod`, natif transpilé C) et sous Windows/Linux (Winsock vs BSD).
+14. **Type `ANY` (ext 09/12)** : cellule 64 bits générique — accepte toute valeur à l'assignation/param, se lit typée via `SYSTEM.VAL(T, v)`, `ANY = ANY` compare les cellules, tracée par le GC comme un pointeur (TK_ANY=13). Base des conteneurs génériques `lib/Lists.Mod` (listes chaînées) et `lib/HashMap.Mod` (hash map clé/valeur, hash/eq fournis par l'utilisateur, `StrHash`/`StrEq` pour les chaînes).
 
 ## 9. Limitations connues (v1)
 

@@ -140,7 +140,8 @@ static void installPredefined(void) {
   struct { const char *n; Type *t; } basics[] = {
     {"INTEGER", typeInt}, {"REAL", typeReal}, {"BOOLEAN", typeBool},
     {"CHAR", typeChar}, {"SET", typeSet}, {"LONGINT", typeLongint},
-    {"BYTE", typeByte} /* Oberon-07 predefined type */
+    {"BYTE", typeByte}, /* Oberon-07 predefined type */
+    {"ANY", typeAny}    /* 09/12: ANY = one 64-bit cell holding any value (use SYSTEM.VAL to read back) */
   };
   for (unsigned i = 0; i < sizeof(basics) / sizeof(basics[0]); i++) {
     Obj *o = newObj(basics[i].n, CL_TYPE);
@@ -1176,7 +1177,8 @@ static Type *parseExpression(void) {
                (t == typeSet && t2 == typeSet && (op == S_EQ || op == S_NEQ)) ||
                ((t->kind == TK_POINTER || t->kind == TK_NIL) && (t2->kind == TK_POINTER || t2->kind == TK_NIL) && (op == S_EQ || op == S_NEQ)) ||
                ((t->kind == TK_PROC || t->kind == TK_NIL) && (t2->kind == TK_PROC || t2->kind == TK_NIL) && (op == S_EQ || op == S_NEQ)) ||
-               (t->kind == TK_PROC && t2->kind == TK_PROC && (op == S_EQ || op == S_NEQ)))) /* proc var = proc var / NIL (ext) */
+               (t->kind == TK_PROC && t2->kind == TK_PROC && (op == S_EQ || op == S_NEQ)) ||
+               (t->kind == TK_ANY && t2->kind == TK_ANY && (op == S_EQ || op == S_NEQ)))) /* proc var = proc var / NIL (ext) ; ANY = ANY : comparaison de cellules (09/12) */
       obError(line, "incompatible types in comparison");
     emitRelation(op, t, t2);
     t = typeBool;
@@ -1648,7 +1650,7 @@ static void parseArgsList(Obj *params, const char *nm) {
         Type *at = parseDesignator(
           (p->type->kind == TK_ARRAY) ? M_VARARG : M_ADDR, /* record VAR arg: payload addr (hdr applied) */
           a, m2);
-        int ok = p->type->anyType || typeEquals(p->type, at) ||
+          int ok = p->type->anyType || p->type->kind == TK_ANY || typeEquals(p->type, at) ||
                  (p->type->kind == TK_ARRAY && p->type->anyCharArray &&
                   at->kind == TK_ARRAY && at->elem->kind == TK_CHAR) ||
                  (p->type->kind == TK_ARRAY && p->type->anyCharArray &&

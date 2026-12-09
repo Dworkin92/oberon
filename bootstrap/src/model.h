@@ -7,7 +7,8 @@
 enum {
   TK_UNDEF = 0, TK_NIL, TK_INT, TK_REAL, TK_BOOL, TK_CHAR, TK_SET,
   TK_ARRAY, TK_RECORD, TK_POINTER, TK_LONGINT, TK_PROC,
-  TK_BYTE /* Oberon-07 predefined type, 0..255 (append-only) */
+  TK_BYTE, /* Oberon-07 predefined type, 0..255 (append-only) */
+  TK_ANY   /* 09/12: ANY = one 64-bit cell, holds any value (refs stay tagged); GC-traced like a pointer */
 };
 
 typedef struct Type Type;

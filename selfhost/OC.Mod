@@ -31,7 +31,7 @@ CONST
 
   (* type kinds — match model.h *)
   TK_UNDEF=0; TK_NIL=1; TK_INT=2; TK_REAL=3; TK_BOOL=4; TK_CHAR=5; TK_SET=6;
-  TK_ARRAY=7; TK_RECORD=8; TK_POINTER=9; TK_LONGINT=10; TK_PROC=11; TK_BYTE=12;
+  TK_ARRAY=7; TK_RECORD=8; TK_POINTER=9; TK_LONGINT=10; TK_PROC=11; TK_BYTE=12; TK_ANY=13;  (* 09/12: ANY cell *)
 
   (* object classes — match model.h *)
   CL_CONST=0; CL_VAR=1; CL_TYPE=2; CL_PROC=3; CL_MODULE=4;
@@ -164,7 +164,7 @@ VAR
   modName: ARRAY 64 OF CHAR;
   impNames: ARRAY MAXIMP OF StrRef; nimports: INTEGER;
   impCache: ARRAY MAXIMP OF LoadedMod; nImpCache: INTEGER;
-  dummyR: StrRef; pa2: Obj;
+  dummyR: StrRef; pa2: Obj; dummyI: INTEGER;
   scratch: ARRAY 4096 OF CHAR;
   home: ARRAY 600 OF CHAR; ex: ARRAY 600 OF CHAR; pth: ARRAY 2048 OF CHAR;
   types: POINTER TO ARRAY MAXTYPE OF Type; ntypes: INTEGER;
@@ -447,7 +447,7 @@ BEGIN
   typeAnyPointer := NewType(TK_POINTER); CopyStr("ANYPOINTER", typeAnyPointer.name);
   typeAnyPointer.anyPointer := TRUE;
   typeProc0 := NewType(TK_PROC); CopyStr("PROCEDURE()", typeProc0.name);
-  typeAny := NewType(TK_UNDEF); CopyStr("ANY", typeAny.name); typeAny.anyType := TRUE
+  typeAny := NewType(TK_ANY); CopyStr("ANY", typeAny.name); typeAny.anyType := TRUE
 END InitBasicTypes;
 
 PROCEDURE TypeElemCells(e: Type): INTEGER;
@@ -508,7 +508,7 @@ PROCEDURE TypeAssignable(dst, src: Type): BOOLEAN;
 VAR r: Type;
 BEGIN
   IF (dst = NIL) OR (src = NIL) THEN RETURN FALSE END;
-  IF dst.anyType THEN RETURN TRUE END;  (* marker ANY accepts anything *)
+  IF dst.anyType OR (dst.kind = TK_ANY) THEN RETURN TRUE END;  (* ANY cell accepts anything (09/12) *)
   IF TypeEquals(dst, src) THEN RETURN TRUE END;
   IF (dst.kind = TK_POINTER) & (src.kind = TK_NIL) THEN RETURN TRUE END;
   IF (dst.kind = TK_PROC) & (src.kind = TK_NIL) THEN RETURN TRUE END;
@@ -702,6 +702,7 @@ BEGIN
   o := NewObj("SET", CL_TYPE); o.typ := typeSet; InsertObj(o);
   o := NewObj("LONGINT", CL_TYPE); o.typ := typeLongint; InsertObj(o);
   o := NewObj("BYTE", CL_TYPE); o.typ := typeByte; InsertObj(o); (* Oberon-07 predefined type *)
+  o := NewObj("ANY", CL_TYPE); o.typ := typeAny; InsertObj(o);  (* 09/12: ANY = cellule 64 bits *)
 
   z1[0] := 0; z2[0] := 0; z2[1] := 0; z1v[0] := 1;
   t1[0] := typeInt;
@@ -1473,7 +1474,7 @@ BEGIN
     po.procIndex := nprocs;
     InsertObj(po);
     pIdx := nprocs;
-    dummyP := AddProc(pname, 0, 0)
+    IF exported THEN dummyP := AddProc(pname, 1, 0) ELSE dummyP := AddProc(pname, 0, 0) END;  (* 09/12: garder le flag * exported (sinon .obc differe du stage-0) *)
   END;
   curProc := procs[pIdx];
   INC(curLevel);
@@ -1786,7 +1787,8 @@ BEGIN
           ((t = typeBool) & (t2 = typeBool) & ((op = S_EQ) OR (op = S_NEQ))) OR
           ((t = typeSet) & (t2 = typeSet) & ((op = S_EQ) OR (op = S_NEQ))) OR
           (((t.kind = TK_POINTER) OR (t.kind = TK_NIL)) & ((t2.kind = TK_POINTER) OR (t2.kind = TK_NIL)) & ((op = S_EQ) OR (op = S_NEQ))) OR
-          (((t.kind = TK_PROC) OR (t.kind = TK_NIL)) & ((t2.kind = TK_PROC) OR (t2.kind = TK_NIL)) & ((op = S_EQ) OR (op = S_NEQ))))) THEN
+          (((t.kind = TK_PROC) OR (t.kind = TK_NIL)) & ((t2.kind = TK_PROC) OR (t2.kind = TK_NIL)) & ((op = S_EQ) OR (op = S_NEQ))) OR
+          ((t.kind = TK_ANY) & (t2.kind = TK_ANY) & ((op = S_EQ) OR (op = S_NEQ))))) THEN  (* 09/12: ANY = ANY : comparaison de cellules *)
       Err("incompatible types in comparison")
     END;
     EmitRelation(op, t, t2);
@@ -2206,7 +2208,7 @@ BEGIN
         ELSE
           at := ParseDesignator(M_ADDR, a, m2)
         END;
-        ok := p.typ.anyType OR TypeEquals(p.typ, at) OR
+        ok := p.typ.anyType OR (p.typ.kind = TK_ANY) OR TypeEquals(p.typ, at) OR
               ((p.typ.kind = TK_ARRAY) & p.typ.anyCharArray &
                (at.kind = TK_ARRAY) & (at.elem.kind = TK_CHAR)) OR
               ((p.typ.kind = TK_ARRAY) & p.typ.anyCharArray &
@@ -2876,7 +2878,7 @@ BEGIN
     ELSE t := NewType(k)
     END;
     NEW(t.name); dummyR := RStr(f); CopyStr(dummyR^, t.name^);
-    IF R8(f) = 1 THEN t.exported := TRUE END;
+    dummyI := R8(f);  (* 09/12: exported des types importes ignore (cf. C) *)
     lm.types[i] := t;
     CASE k OF
       TK_ARRAY:
@@ -3274,6 +3276,7 @@ BEGIN
     IF o.exported = 1 THEN W8(1) ELSE W8(0) END;
     o := o.nextGlobal
   END;
+  i := 0; WHILE i < ntypes DO RegisterTypeDeep(types[i]); INC(i) END;  (* 09/12: deps des types declares mais non utilises, AVANT le compte *)
   W32(ntypes);
   i := 0;
   WHILE i < ntypes DO WriteType(types[i]); INC(i) END;

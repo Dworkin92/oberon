@@ -283,6 +283,7 @@ void writeModule(Module *m, FILE *f) {
     wU32(f, typeIndex(m, o->type));
     wU8(f, o->exported);
   }
+  { int i = 0; while (i < m->ntypes) { registerTypeDeep(m, m->types[i].t); i++; } } /* 09/12: register deps of declared-but-unused types BEFORE the count */
   wU32(f, m->ntypes);
   for (int i = 0; i < m->ntypes; i++) writeType(m, f, &m->types[i]);
   wU32(f, m->nprocs);

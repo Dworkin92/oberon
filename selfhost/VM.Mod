@@ -78,7 +78,7 @@ CONST
   B_NET_CLOSE = 112; B_NET_TIMEOUT = 113; B_NET_GETPORT = 114;  (* module Net (net_glue.c) *)
 
   (* --- type kinds (bootstrap/src/model.h) --- *)
-  TK_ARRAY = 7; TK_RECORD = 8; TK_POINTER = 9; TK_LONGINT = 10; TK_PROC = 11; TK_BYTE = 12;
+  TK_ARRAY = 7; TK_RECORD = 8; TK_POINTER = 9; TK_LONGINT = 10; TK_PROC = 11; TK_BYTE = 12; TK_ANY = 13;  (* 09/12 *)
 
   FILE_TAG = 1073741824;  (* 0x40000000: reserved runtime tag for Files.FileDesc *)
   CLOSURE_TAG = 1073741825; (* 0x40000001: heap tag of closure objects *)
