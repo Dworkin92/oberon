@@ -3,7 +3,7 @@
 > **Règle d'or** : mettre ce fichier à jour à chaque fin de session (état, tests, prochaine étape).
 > Tout l'état du projet vit dans le dépôt ; une nouvelle session repart d'ici.
 
-## État actuel (06/12/2026 — vérifié) : **391/391** (GC mark-sweep précis en place, voir docs/GC.md §9) (run_tests.sh complet, Windows) ; Net/Xdr ajoutés le 05/12 → 33 exemples dans TESTS_LIST. Build/ à la racine (make / build.cmd), OC+VM, FFI portable, SYSTEM.ADR/GET/PUT/VAL (96–99), sous-processus (101–103), **module builtin `Net` TCP/UDP (104–114, `src/net_glue.c`) + `lib/Xdr.Mod` (XDR pur Oberon)**
+## État actuel (09/12/2026 — vérifié) : **391/391 Windows, 389/389 WSL2 (Linux)** (GC mark-sweep précis en place, voir docs/GC.md §9) (run_tests.sh complet, Windows) ; Net/Xdr ajoutés le 05/12 → 33 exemples dans TESTS_LIST. Build/ à la racine (make / build.cmd), OC+VM, FFI portable, SYSTEM.ADR/GET/PUT/VAL (96–99), sous-processus (101–103), **module builtin `Net` TCP/UDP (104–114, `src/net_glue.c`) + `lib/Xdr.Mod` (XDR pur Oberon)**
 
 Chaîne complète **compilateur Oberon-07 → bytecode `.obc` → VM maison**, stage-0 en C,
 plus VM réécrite en Oberon **en threaded code**, et **auto-hébergement atteint** :
@@ -70,7 +70,7 @@ make                                # Linux/MSYS2 (Makefile racine) ; sous Windo
                                     # -> build/bin/{obc,obvm,obdis,ob2c,OC,VM} + build/lib + build/include
                                     # build/lib/liboberon.dll : penser à ajouter build/lib au PATH (Windows)
 cd bootstrap
-./tests/run_tests.sh                # 391/391 attendu (06/12) ; « passed: 391  failed: 0 » (lent : arrière-plan)
+./tests/run_tests.sh                # 391/391 Windows, 389/389 WSL2 attendu (09/12) ; « passed: 391  failed: 0 » (lent : arrière-plan)
 ../build/bin/obc examples/Hello.Mod        # compile (.obc à côté du .Mod ; imports compilés aussi)
 ../build/bin/obvm examples/Hello.obc       # exécute sur la VM C
 ../build/bin/obdis examples/Hello.obc      # désassemble

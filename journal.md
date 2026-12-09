@@ -402,3 +402,16 @@ Tests : run complet 386/386 (les 8 phases, y compris VM.Mod/OC natifs).
 - GcStress via VM.Mod/VM.exe : heapUsed=235 stable (vs 91 précis en C), keep OK,
   déterministe. Nouveaux tests PASS-GCVM/PASS-GCVN + expected/GcStress.vm.txt.
 - Suite : **passed: 391 failed: 0**.
+
+## 09/12/2026 — validation WSL2 (Linux) : build + tests OK
+
+- `rsync` du dépôt vers `~/oberon` (sans build/, .git, *.obc), puis `make -j4`
+  (gcc/make Ubuntu WSL2) : produit build/bin/{obc,obvm,obdis,ob2c,OC,VM} +
+  build/lib/liboberon.so (rpath $ORIGIN/../lib, aucun env requis) + modules lib.
+  Note : avec -j4, une cible peut invoquer un binaire en cours de link ("Permission
+  denied") → relancer make (ou -j1).
+- Smoke : `obc Hello.Mod && obvm H.obc` OK ; `OC Hello.Mod` → .obc **byte-identique**
+  au stage-0 ; `VM H.obc` OK.
+- Suite `bootstrap/tests/run_tests.sh` sous WSL2 : **passed: 389 failed: 0**
+  (toutes les phases dont PASS-GC/GCVM/GCVN et SqlDemo via libsqlite3 système).
+  391 sous Windows (2 phases PASS-OC/OCN en plus dues à un .obc résiduel Windows).
