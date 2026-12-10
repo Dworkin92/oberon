@@ -144,7 +144,13 @@ static int findFree(VM *vm, int n, int *outSize) {
 int heapAlloc(VM *vm, int n) {
   int taken = 0;
   int h = findFree(vm, n, &taken);
-  if (!h && !getenv("OBERON_NOGC")) { vmGC(vm); h = findFree(vm, n, &taken); }   /* GC (06/12): collect before growing; OBERON_NOGC=1 diagnostic */
+  /* GC (06/12): collect before growing; OBERON_NOGC=1 diagnostic.
+     10/12: sur un GROS tas (>= 64k cellules), on ne collecte que si heapUsed >= gcNext
+     (seuil posé par le dernier GC à 2*vivant+1024) — sinon chaque findFree manquant
+     coûterait un balayage O(tas) (OC.Mod compilé par OC : 5000 GC x 4M cellules = 60 s).
+     Petit tas (< 64k) : comportement d'avant, GC à chaque findFree manquant (coûteux
+     seulement si le tas est petit, et garde heapUsed au plus juste, ex. GcStress=91). */
+  if (!h && !getenv("OBERON_NOGC") && ((long)vm->heapUsed < 65536 || (long)vm->heapUsed >= vm->gcNext)) { vmGC(vm); h = findFree(vm, n, &taken); }
   if (!h) {
     if (vm->heapUsed + (size_t)n > vm->heapCap) {
       size_t oldCap = vm->heapCap;
@@ -266,17 +272,20 @@ void vmGC(VM *vm) {
   }
   free(wl);
   vm->freeHead = 0;
-  long i = 1;
+  long i = 1, live = 0;                               /* 10/12: comptage du vivant pour gcNext (PAS de coalescing — il désynchonise la marche des blocs) */
   while (i < (long)vm->heapUsed) {
     long sz = vm->blkSize[i];                        /* true block size (headers are n-based) */
     if (sz <= 0 || i + sz > (long)vm->heapUsed) sz = gcObjSize(vm, i); /* fallback */
     if (!vm->mark[i]) {
       vm->heap[i] = 0; vm->heap[i + 1] = sz; vm->heap[i + 2] = vm->freeHead;
       vm->freeHead = (int)i;
+    } else {
+      live += sz;
     }
     vm->mark[i] = 0;
     i += sz;
   }
+  vm->gcNext = 2 * live + 1024;   /* 10/12: prochain GC auto quand le tas aura ~doublé depuis le vivant */
 }
 
 int heapObjSize(Type *t) {
@@ -669,6 +678,7 @@ static VM *vmInit(void) {
   vm->blkSize = calloc(vm->heapCap, sizeof(int));
   vm->heapUsed = 1; /* cell 0 reserved: ref 0 == NIL */
   vm->freeHead = 0;
+  vm->gcNext = 0;   /* 10/12: premier findFree manquant déclenche un GC, qui arme gcNext */
   vm->stackCap = 65536;
   vm->stack = calloc(vm->stackCap, sizeof(Cell));
   vm->frameCap = 1024;

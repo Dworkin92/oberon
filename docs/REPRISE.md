@@ -116,7 +116,14 @@ les entrées de la variable d'environnement (séparateur `;` Windows / `:` POSIX
 - **Adresse globale = gid absolu** résolu à la création (pas l'index d'import local) — sinon les `VAR`
   cross-module lisent le mauvais module. Idem dans `VM.Mod`. Max 256 modules.
 - Tas : **free-list first-fit + découpe** (bloc libre = `[0, taille, suivant]`) dans `rt.c` et `VM.Mod` ;
-  `OP_DISPOSE` met NIL dans le slot (double DISPOSE = no-op).
+  `OP_DISPOSE` met NIL dans le slot (double DISPOSE = no-op). **GC hôte (10/12)** : seuil `gcNext`
+  (gros tas >= 64k cellules : GC auto seulement si `heapUsed >= gcNext`, posé à `2*vivant+1024` par
+  le dernier GC — sinon 5000 GC × 4M cellules lors de la compilation de OC.Mod par OC = 58 s ;
+  avec le seuil : 2-3 s, .obc identique). Petit tas (< 64k) : GC à chaque findFree manquant,
+  heapUsed au plus juste (GcStress=91). **PAS de coalescing au sweep** (testé 10/12 : il désynchonise
+  la marche des blocs — blkSize vs heap[h+1]). Côté VM.Mod (GC invité conservateur) : PAS de seuil
+  (le conservateur sur-estime le vivant → explosion du tas invité) — GC à chaque findFree manquant,
+  `IsObjH` valide l'index candidat.
 - `Type.visited` = **stamp `gTypeStamp`** incrémenté par `writeModule` (pas un simple flag booléen).
 - Procédure corps = `procs[0]` ; les pointeurs `Proc*` deviennent invalides après `addProc` (realloc) → utiliser des **indices**.
 - Constantes `TK_LONGINT`/`TK_OP` identiques des deux côtés C et VM.Mod (TK_ARRAY=7, RECORD=8, POINTER=9).

@@ -390,11 +390,11 @@ PROCEDURE HeapAlloc(n: INTEGER): INTEGER;
 VAR h, i: INTEGER;
 BEGIN
   h := FindFree(n);
-  (* GC (06/12): collect before growing. 10/12: PAS de condition freeHead#0 ni de seuil
-     gcNext ici — un tas plein de garbage bump-alloué a freeHead=0 et c'est justement
-     quand le GC est nécessaire (GcStress ne DISPOSE jamais) ; le gcNext gardé en
-     commentaire pour un futur garde-fou si le tas vivant devient énorme :
-     gcNext := heapUsed + heapUsed DIV 2 + 1024 *)
+  (* GC (06/12): collect before growing. 10/12: on garde le GC à chaque findFree manquant
+     côté invité — un seuil gcNext (comme en C) fait exploser le tas ici car le GC invité
+     conservateur sur-estime le vivant : heapUsed dépasserait 64k, le GC serait sauté,
+     le tas gonflerait jusqu'à MAXHEAP et chaque balayage coûterait O(64M) interprété.
+     Le seuil gcNext existe côté C (rt.c) où le GC est précis. *)
   IF h = 0 THEN VmGC(); h := FindFree(n) END;
   IF h = 0 THEN
     IF heapUsed + n > heapCap THEN GrowHeap(heapUsed + n) END;

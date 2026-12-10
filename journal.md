@@ -456,3 +456,21 @@ Tests : run complet 386/386 (les 8 phases, y compris VM.Mod/OC natifs).
   Leçon : en Oberon auto-hébergé, **jamais de grand tableau en local d'une proc hot**.
 - Mesure de référence : `OBERON_NOGC=1` désactive le GC hôte (diagnostic), `OBERON_HEAP`
   fixe le tas initial. VM.exe reconstruit depuis le nouveau VM.obc (build/bin).
+
+## 10/12/2026 (soir) — perf GC hôte : OC.Mod compilé par OC passe de 58 s à 2 s
+
+Symptôme : `obvm OC.obc OC.Mod` mettait ~1 min (voire plus) avec le GC actif, 2 s avec
+`OBERON_NOGC=1`. Diagnostic (compteur dans vmGC) : **5000+ GC × tas moyen 4M cellules**
+(jusqu'à 9,7M) = 20 G visites de cellules. Le tas grossissait car les gros blocs
+(CodeBlock 4096) ne trouvaient plus de bloc libre contigu assez grand (fragmentation).
+Correctif dans `rt.c` (donc aussi dans liboberon.dll → tous les natifs, OC.exe/VM.exe inclus) :
+- **seuil gcNext** : sur un gros tas (>= 64k cellules), le GC auto ne se déclenche que si
+  `heapUsed >= gcNext`, posé par le dernier GC à `2*vivant + 1024` (croissance géométrique,
+  coût total O(tas final)). Petit tas (< 64k) : comportement d'avant (GC à chaque findFree
+  manquant) → `GcStress` C inchangé (heapUsed=91). `.obc` émis par OC byte-identique.
+- **Coalescing des blocs libres au sweep : testé puis REJETÉ** (10/12) — il désynchonise la
+  marche des blocs (blkSize vs heap[h+1]) : sweep qui s'arrête en cours de route. Pas de
+  coalescing, ni en C ni côté VM.Mod.
+- Côté VM.Mod (GC invité conservateur) : on garde le GC à chaque findFree manquant —
+  un seuil y fait exploser le tas (le conservateur sur-estime le vivant).
+- Mesures : OC sur obvm 58 s → **2-3 s** (GC on), obc C ~0,1 s ; obvm SetDemo 1 s ; VM.Mod SetDemo 3 s.

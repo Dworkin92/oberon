@@ -40,6 +40,7 @@ typedef struct {
   int fp, frameCap;
   unsigned char *mark;   /* GC (06/12): per-cell mark flags, sized heapCap */
   int *blkSize;          /* GC (06/12): true size of the block starting at each index, sized heapCap */
+  long gcNext;           /* GC (10/12): seuil de déclenchement — prochain GC auto quand heapUsed >= gcNext (= 2*vivant + 1024 après chaque GC) */
   int running;
   int haltCode;
 } VM;
