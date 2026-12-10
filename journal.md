@@ -426,3 +426,33 @@ Tests : run complet 386/386 (les 8 phases, y compris VM.Mod/OC natifs).
   cassé qui re-croissait le tas à chaque alloc.
 - Knob de diagnostic ajouté : `OBERON_NOGC=1` désactive le déclenchement du GC à
   l'alloc (rt.c heapAlloc) — utile pour mesurer/comparer, inerte sinon.
+
+## 10/12/2026 — BigSet + GC invité : deux vrais bugs de perf trouvés et corrigés
+
+- **`lib/BigSet.Mod`** : ensembles d'entiers de taille quelconque (bitset sur
+  `ARRAY OF LONGINT`, 64 bits/mot, croissance auto via `Ensure`) : New/Incl/Exl/Member/
+  Empty/Card (popcount)/Union/Inter/Diff/Subset/Equal/ForEach/Clear. Le `SET` 0..31 du
+  rapport Wirth reste tel quel. `examples/SetDemo.Mod` : petites opérations +
+  crible d'Ératosthène N=10000 → **1229 premiers**, 9973 oui / 9990 non, Clear → vide.
+  Doc `docs/modules/BigSet.md`. OC byte-identique C↔Oberon sur BigSet et SetDemo.
+- **VM.Mod : le GC invité faisait >5 min sur SetDemo, corrigé en 3 temps** :
+  1. `IsObjH(x)` prend désormais l'**index** candidat et valide le header
+     (avant : une cellule de données négative était prise pour un header de tableau
+     à ndim énorme → `GcObjSize` hors limites → crash/balayage monstre) ;
+  2. tentative de seuil `gcNext` + condition `freeHead # 0` dans `HeapAlloc` :
+     **abandonnée** — un tas plein de garbage bump-alloué a justement `freeHead = 0`
+     (GcStress ne DISPOSE jamais) et c'est quand le GC est indispensable ; retour au
+     déclenchement « GC à chaque findFree manquant » (comme la VM C), le tas invité
+     restant borné grâce au fix IsObjH (GcStress VM.Mod : heapUsed 235 → **211**,
+     expected régénéré) ;
+  3. racines `strRefs` scannées jusqu'à `nstr[m]` (nb réel de chaînes du module)
+     au lieu de MAXSTR=1024 × nmods à chaque GC.
+- **VM.Mod : tampons locaux géants promus en globales** — `CallBuiltin` déclarait
+  `ob, eb, ib, nb: ARRAY 8192 OF CHAR` (+ `hb, nm`: 256) en **locaux** : chaque appel
+  builtin invité (chaque `Out.*` du programme hôte !) allouait ~33 000 cellules sur le
+  **tas hôte** puis les rendait garbage → un `vmGC` hôte complet (tas ~6 M cellules,
+  dont 4 M pour les 4 tableaux du tas invité) à chaque instruction. SetProbe (100 Incl) :
+  38 s → **2 s**, SetDemo (crible 10000) sur VM.Mod : >5 min → **6 s**, VM.exe natif **4 s**.
+  Leçon : en Oberon auto-hébergé, **jamais de grand tableau en local d'une proc hot**.
+- Mesure de référence : `OBERON_NOGC=1` désactive le GC hôte (diagnostic), `OBERON_HEAP`
+  fixe le tas initial. VM.exe reconstruit depuis le nouveau VM.obc (build/bin).

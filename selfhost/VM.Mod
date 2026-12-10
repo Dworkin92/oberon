@@ -98,6 +98,7 @@ VAR
   (* ---- guest memory ---- *)
   heap: HeapArr; heapCap: LONGINT; heapUsed: INTEGER; freeHead: INTEGER;
   blk: HeapArr; gcmark: HeapArr; gcw: HeapArr; gcwN: INTEGER; gcTaken: INTEGER;  (* 06/12: GC invité — vraie taille des blocs, marques, worklist *)
+  gcNext: INTEGER;  (* 10/12: réservé (seuil GC invité non utilisé — voir HeapAlloc) *)
   stack: ARRAY STACKSIZE OF LONGINT; sp: INTEGER;
   fmod, fproc, fpc, fbase, fslink: ARRAY FRAMES OF INTEGER;
   fextra, fcref: ARRAY FRAMES OF INTEGER;  (* closure support: extra frames to pop / closure object ref *)
@@ -118,6 +119,7 @@ VAR
   (* ---- per-proc tables ---- *)
   pnparams, pnlocals, phasResult, pcofs, pclen: ARRAY MAXMOD, MAXPROC OF INTEGER;
   strRefs: ARRAY MAXMOD, MAXSTR OF INTEGER;
+  nstr: ARRAY MAXMOD OF INTEGER;  (* 10/12: nb réel de chaînes par module (évite de scanner MAXSTR racines à chaque GC) *)
   vmTagBase: ARRAY 1024 OF INTEGER; tagCounter: INTEGER;
   fileTab: ARRAY 256 OF Files.File;                      (* guest Files: handle = index+1 *)
   hostArgc: INTEGER;
@@ -125,6 +127,8 @@ VAR
   fbuf: ARRAY BUFSIZE OF LONGINT; flen, fcur: INTEGER;
   (* ---- scratch ---- *)
   path, dir, name, msgbuf, dir2: ARRAY 256 OF CHAR; tname: ARRAY 256 OF CHAR;
+  ob, eb, ib, nb: ARRAY 8192 OF CHAR;  (* 10/12: tampons subprocess/Net en GLOBAL — en locaux de CallBuiltin, ils coûtaient 4x8196 cellules hôte à chaque appel builtin invité, ce qui déclenchait un balayage GC hôte complet (tas ~6M cellules) à chaque Out.* *)
+  hb, nm: ARRAY 256 OF CHAR;           (* 10/12: idem — tampons de CallBuiltin promus en globales *)
   (* OBERON_PATH search dirs, flat: 80 entries x 256 chars *)
   dirs: ARRAY 20480 OF CHAR; pth, tok, libd, home, ex: ARRAY 256 OF CHAR;
   pp: ARRAY 700 OF CHAR; envb: ARRAY 1024 OF CHAR;  (* 02/12: buffers props/env *)
@@ -284,9 +288,15 @@ END GrowHeap;
    blk[] = vraie taille de chaque bloc (findFree peut prendre un bloc entier avec un
    reste < 4 : le header objet reste en n, d'où la table latérale, même leçon que la
    phase 1 en C). Racines : stack, fcref, globals, strRefs, scratch. *)
-PROCEDURE IsObjH(h0: LONGINT): BOOLEAN;
+PROCEDURE IsObjH(x: INTEGER): BOOLEAN;   (* 10/12: prend l'INDEX candidat, valide le header (évite de prendre une cellule de données pour un header de tableau à ndim énorme) *)
+VAR h0: LONGINT; nd: INTEGER;
 BEGIN
-  IF h0 < 0 THEN RETURN TRUE END;                                  (* array *)
+  IF (x < 1) OR (x >= heapUsed) THEN RETURN FALSE END;
+  h0 := heap[x];
+  IF h0 < 0 THEN
+    nd := SYSTEM.L2I(-h0);
+    RETURN (nd >= 1) & (nd <= 8) & (x + nd + 3 < heapUsed)          (* array: ndim plausible, header dans le tas *)
+  END;
   IF (h0 = CLOSURE_TAG) OR (h0 = FILE_TAG) THEN RETURN TRUE END;
   RETURN (h0 > 0) & (h0 <= tagCounter)                             (* record tag *)
 END IsObjH;
@@ -311,7 +321,7 @@ BEGIN
   IF v <= 0 THEN RETURN END;
   IF SYSTEM.LSH(v, -56) = 2 THEN v := SYSTEM.L2I(SYSTEM.BAND(v, MASK56)) END;  (* tagged heap addr on the stack *)
   x := SYSTEM.L2I(v);
-  IF (x >= 1) & (x < heapUsed) & (gcmark[x] = 0) & IsObjH(heap[x]) THEN
+  IF (x >= 1) & (x < heapUsed) & (gcmark[x] = 0) & IsObjH(x) THEN
     gcmark[x] := 1; gcw[gcwN] := x; INC(gcwN)
   END
 END GcMark1;
@@ -327,7 +337,7 @@ BEGIN
   i := 0; WHILE i < globalsUsed DO GcMark1(globals[i]); INC(i) END;           (* guest globals *)
   i := 0; WHILE i < 256 DO GcMark1(scratch[i]); INC(i) END;                  (* closure scratch *)
   FOR m := 0 TO nmods-1 DO
-    FOR k := 0 TO MAXSTR-1 DO
+    FOR k := 0 TO nstr[m]-1 DO
       IF strRefs[m, k] # 0 THEN GcMark1(strRefs[m, k]) END
     END
   END;
@@ -380,7 +390,12 @@ PROCEDURE HeapAlloc(n: INTEGER): INTEGER;
 VAR h, i: INTEGER;
 BEGIN
   h := FindFree(n);
-  IF h = 0 THEN VmGC(); h := FindFree(n) END;   (* GC (06/12): collect before growing *)
+  (* GC (06/12): collect before growing. 10/12: PAS de condition freeHead#0 ni de seuil
+     gcNext ici — un tas plein de garbage bump-alloué a freeHead=0 et c'est justement
+     quand le GC est nécessaire (GcStress ne DISPOSE jamais) ; le gcNext gardé en
+     commentaire pour un futur garde-fou si le tas vivant devient énorme :
+     gcNext := heapUsed + heapUsed DIV 2 + 1024 *)
+  IF h = 0 THEN VmGC(); h := FindFree(n) END;
   IF h = 0 THEN
     IF heapUsed + n > heapCap THEN GrowHeap(heapUsed + n) END;
     h := heapUsed; heapUsed := heapUsed + n; blk[h] := n;
@@ -958,6 +973,7 @@ BEGIN
   (* string pool *)
   ns := SYSTEM.L2I(RU32());
   IF ns > MAXSTR THEN msgbuf := "too many strings"; Fatal END;
+  nstr[gid] := ns;   (* 10/12 *)
   FOR k := 0 TO ns-1 DO RStr(tname); strRefs[gid, k] := AllocString(tname) END;
   (* consts section (appended after strings; absent in old .obc) — skip it:
      const values were folded at compile time by the host compiler *)
@@ -1019,9 +1035,6 @@ END;
 PROCEDURE CallBuiltin(id, base, nparams: INTEGER);
 VAR ref, ndim, total, hdr, i, n, len, h, c, e: INTEGER;
     hf: Files.File; hx: INTEGER; hr: REAL; hc: CHAR;
-    hb: ARRAY 256 OF CHAR; nm: ARRAY 256 OF CHAR;
-    ob, eb, ib: ARRAY 8192 OF CHAR;  (* subprocess capture buffers (RUN/CAPTURE/PIPE) *)
-    nb: ARRAY 8192 OF CHAR;          (* Net send/recv buffer *)
     rport: INTEGER;                  (* Net.RecvFrom port out *)
     v, bits: LONGINT;
 BEGIN
@@ -2193,7 +2206,7 @@ BEGIN
   i := lastSep + 1; j := 0;
   WHILE (path[i] # 0X) & (path[i] # CHR(46)) DO name[j] := path[i]; INC(i); INC(j) END;
   name[j] := 0X;
-  nmods := 0; heapUsed := 0; freeHead := 0; codeUsed := 0; globalsUsed := 0; tagCounter := 0;
+  nmods := 0; heapUsed := 0; freeHead := 0; codeUsed := 0; globalsUsed := 0; tagCounter := 0; gcNext := 0;
   fp := 0; sp := 0; running := FALSE; haltCode := 0;
   InitHandlers();
   heap := NIL; heapCap := HeapFloor();   (* 02/12: tas extensible, floor from props/env *)

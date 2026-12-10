@@ -1,0 +1,8 @@
+union card=5
+a-b: 1 100 
+a<=u: yes
+a=b: no
+primes<10000=1229
+9973 premier: oui
+9990 premier: non
+apres Clear, vide: oui
