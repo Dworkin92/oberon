@@ -73,6 +73,7 @@ CONST
   B_SYS_HEAPCAP = 100;  (* capacity of the guest heap in cells *)
   B_PROC_RUN = 101; B_PROC_CAPTURE = 102; B_PROC_PIPE = 103;  (* subprocesses (proc_glue.c) *)
   B_SYS_GC = 115;  (* SYSTEM.GC(): collecte le tas invité (VmGC, 06/12), retourne heapUsed *)
+  B_SYS_STACKCAP = 116;  (* 10/12: capacité de la pile des valeurs invité, en cellules *)
   B_NET_LISTEN = 104; B_NET_ACCEPT = 105; B_NET_CONNECT = 106; B_NET_UDPBIND = 107;
   B_NET_SEND = 108; B_NET_RECV = 109; B_NET_SENDTO = 110; B_NET_RECVFROM = 111;
   B_NET_CLOSE = 112; B_NET_TIMEOUT = 113; B_NET_GETPORT = 114;  (* module Net (net_glue.c) *)
@@ -90,16 +91,19 @@ CONST
   MAXMOD = 32; MAXPROC = 256; MAXTYPE = 256; MAXSTR = 1024; MAXDIM = 8; MAXGLOB = 256;  (* 01/12: limites montées pour pouvoir charger OC.obc (120 procs, 146 types, 558 strings) *)
   HEAPDEF = 8192; MAXHEAP = 67108864;  (* 02/12: tas invité extensible — floor HEAPDEF (8192, comme la VM C),
      lu dans OBERON_HEAP / <invite>.props / oberon.props, puis croissance x2 jusqu'à MAXHEAP (64M cellules) *)
-  STACKSIZE = 65536; CODESIZE = 2097152; BUFSIZE = 1048576; GLOBSIZE = 262144; FRAMES = 256;
+  STACKDEF = 65536; MAXSTACK = 16777216;  (* 10/12: pile des valeurs invité extensible — floor STACKDEF (65536, comme la VM C),
+     lu dans OBERON_STACK / <invite>.props / oberon.props, puis croissance x2 jusqu'à MAXSTACK (16M cellules) *)
+  CODESIZE = 2097152; BUFSIZE = 1048576; GLOBSIZE = 262144; FRAMES = 256;
 
 TYPE HeapArr = POINTER TO ARRAY OF LONGINT;  (* 02/12: open array — NEW(heap, n) à longueur runtime *)
+     StackArr = POINTER TO ARRAY OF LONGINT; (* 10/12: pile des valeurs extensible, idem *)
 
 VAR
   (* ---- guest memory ---- *)
   heap: HeapArr; heapCap: LONGINT; heapUsed: INTEGER; freeHead: INTEGER;
   blk: HeapArr; gcmark: HeapArr; gcw: HeapArr; gcwN: INTEGER; gcTaken: INTEGER;  (* 06/12: GC invité — vraie taille des blocs, marques, worklist *)
   gcNext: INTEGER;  (* 10/12: réservé (seuil GC invité non utilisé — voir HeapAlloc) *)
-  stack: ARRAY STACKSIZE OF LONGINT; sp: INTEGER;
+  stack: StackArr; stackCap: LONGINT; sp: INTEGER;  (* 10/12: pile dynamique (NEW(stack, stackCap) au démarrage, GrowStack si besoin) *)
   fmod, fproc, fpc, fbase, fslink: ARRAY FRAMES OF INTEGER;
   fextra, fcref: ARRAY FRAMES OF INTEGER;  (* closure support: extra frames to pop / closure object ref *)
   scratch: ARRAY 256 OF INTEGER;           (* scratch for closure materialization *)
@@ -164,9 +168,26 @@ BEGIN Out.String("vm: "); Out.String(msgbuf); Out.Ln; SYSTEM.EXIT(1)
 END;
 
 (* ---------- guest stack ---------- *)
+PROCEDURE GrowStack(need: LONGINT);  (* 10/12: agrandit la pile des valeurs (x2 comme GrowHeap) *)
+VAR ns: StackArr; i, oldCap: INTEGER; ncap: LONGINT;
+BEGIN
+  ncap := need * 2 + 1024;
+  IF ncap > MAXSTACK THEN ncap := MAXSTACK END;
+  IF need > ncap THEN msgbuf := "stack overflow (MAXSTACK)"; Fatal END;
+  NEW(ns, ncap);
+  oldCap := SYSTEM.L2I(stackCap);          (* copie bornée à l'ancienne longueur (les entrées de frame peuvent avoir dépassé) *)
+  i := 0;
+  WHILE i < sp DO
+    IF i < oldCap THEN ns[i] := stack[i] END;
+    INC(i)
+  END;
+  IF stack # NIL THEN DISPOSE(stack) END;
+  stack := ns; stackCap := ncap
+END GrowStack;
+
 PROCEDURE Push(v: LONGINT);
 BEGIN
-  IF sp >= STACKSIZE THEN msgbuf := "stack overflow"; Fatal END;
+  IF sp >= stackCap THEN GrowStack(sp + 1024) END;   (* 10/12: croissance dynamique, plus de limite fixe *)
   stack[sp] := v; INC(sp)
 END;
 
@@ -264,6 +285,34 @@ BEGIN
   IF v > MAXHEAP THEN v := MAXHEAP END;
   RETURN v
 END HeapFloor;
+
+(* StackFloor(): 10/12 — idem HeapFloor pour la pile des valeurs : OBERON_STACK env >
+   <invite>.props key "stack" > oberon.props (CWD, $OBERON_HOME) > STACKDEF (65536);
+   clamped to [4096, MAXSTACK] *)
+PROCEDURE StackFloor(): LONGINT;
+VAR v, a: LONGINT; i, k: INTEGER;
+BEGIN
+  v := PropLong("oberon.props", "stack");
+  IF v < 0 THEN
+    IF SYSTEM.GETENV("OBERON_HOME", envb) THEN
+      i := 0; WHILE envb[i] # 0X DO pp[i] := envb[i]; INC(i) END;
+      pp[i] := CHR(47); INC(i);
+      CopyStr255("oberon.props", pp, i);
+      v := PropLong(pp, "stack")
+    END
+  END;
+  IF v < 0 THEN v := STACKDEF END;
+  i := 0; WHILE dir[i] # 0X DO pp[i] := dir[i]; INC(i) END;
+  pp[i] := CHR(47); INC(i);
+  k := 0; WHILE name[k] # 0X DO pp[i] := name[k]; INC(i); INC(k) END;
+  CopyStr255(".props", pp, i);
+  a := PropLong(pp, "stack");
+  IF a >= 0 THEN v := a END;
+  IF SYSTEM.GETENV("OBERON_STACK", envb) THEN k := 0; v := ParseSize(envb, k) END;
+  IF v < 4096 THEN v := 4096 END;
+  IF v > MAXSTACK THEN v := MAXSTACK END;
+  RETURN v
+END StackFloor;
 
 (* grow the guest heap (same x2 growth as the C VM), up to MAXHEAP cells *)
 PROCEDURE GrowHeap(need: LONGINT);
@@ -1024,7 +1073,7 @@ BEGIN
   CASE id OF
     20, 21, 23, 25, 27, 28, 29, 31, 32,
     40, 41, 42, 43, 44, 45, 46, 47, 49, 51, 52, 53, 54,
-    80, 81, 82, 84, 86, 88, 90, 91, 92, 95, 96, 99, 100, 101, 102, 103: RETURN 1  (* + HEAPCAP, RUN/CAPTURE/PIPE *)
+    80, 81, 82, 84, 86, 88, 90, 91, 92, 95, 96, 99, 100, 101, 102, 103, 116: RETURN 1  (* + HEAPCAP/STACKCAP, RUN/CAPTURE/PIPE *)
   | 104, 105, 106, 107, 108, 109, 110, 111, 113, 114: RETURN 1              (* Net with result *)
   | 115: RETURN 1                                                       (* SYSTEM.GC: has result (nparams 0 = ELSE) *)
   ELSE RETURN 0
@@ -1142,6 +1191,7 @@ BEGIN
   | 97: MemWrite(stack[base+1], MemRead(stack[base]))                         (* SYSTEM.GET *)
   | 98: MemWrite(stack[base], stack[base+1])                                  (* SYSTEM.PUT *)
   | 100: stack[base] := heapCap                                              (* SYSTEM.HEAPCAP: guest heap capacity (grows x2) *)
+  | 116: stack[base] := stackCap                                             (* 10/12: SYSTEM.STACKCAP: guest value-stack capacity (grows x2) *)
   | 115: VmGC(); stack[base] := heapUsed                                     (* SYSTEM.GC (06/12): collecte le tas invité, retourne heapUsed *)
   | 101: RefToStr(stack[base], nm); stack[base] := SYSTEM.RUN(nm)            (* RUN(cmd): exit code *)
   | 102: RefToStr(stack[base], nm);                                           (* CAPTURE(cmd, VAR out, VAR err) *)
@@ -1281,6 +1331,7 @@ BEGIN
         IF lmod = 255 THEN
           n := BuiltinNparams(pidx); base := sp - n;
           CallBuiltin(pidx, base, n);
+          IF base + BuiltinHasResult(pidx) >= SYSTEM.L2I(stackCap) THEN GrowStack(base + BuiltinHasResult(pidx) + 1024) END;  (* 10/12 *)
           sp := base + BuiltinHasResult(pidx)
         ELSE
           g := map[cur, lmod];
@@ -1291,6 +1342,7 @@ BEGIN
           fpc[fp-1] := pc;
           fmod[fp] := g; fproc[fp] := pidx; fpc[fp] := 0; fbase[fp] := base; fslink[fp] := fi;
           fextra[fp] := 0; fcref[fp] := 0; INC(fp);
+          IF base + pnlocals[g, pidx] >= SYSTEM.L2I(stackCap) THEN GrowStack(base + pnlocals[g, pidx] + 1024) END;  (* 10/12 *)
           sp := base + pnlocals[g, pidx];
           pc := 0
         END
@@ -1519,6 +1571,7 @@ BEGIN
           IF fp >= FRAMES THEN msgbuf := "frame overflow"; Fatal END;
           fmod[fp] := g; fproc[fp] := pidx; fpc[fp] := 0; fbase[fp] := base; fslink[fp] := fi;
           fextra[fp] := 0; fcref[fp] := 0; INC(fp);
+          IF base + pnlocals[g, pidx] >= SYSTEM.L2I(stackCap) THEN GrowStack(base + pnlocals[g, pidx] + 1024) END;  (* 10/12 *)
           sp := base + pnlocals[g, pidx];
           pc := 0
         ELSE  (* closure: materialize captured frames, then push the callee frame *)
@@ -1530,7 +1583,7 @@ BEGIN
           capBase := base + pnlocals[g, pidx];
           off := 4; total := 0;
           FOR i := 0 TO n-1 DO scratch[i] := off; nl := SYSTEM.L2I(heap[ref+off]); off := off + 1 + nl; total := total + nl END;
-          IF capBase + total >= STACKSIZE THEN msgbuf := "stack overflow"; Fatal END;
+          IF capBase + total >= stackCap THEN GrowStack(capBase + total + 1024) END;   (* 10/12: croissance dynamique *)
           bi := capBase;
           i := n-1;
           WHILE i >= 0 DO
@@ -2165,6 +2218,7 @@ BEGIN
   FOR m := 0 TO nmods-1 DO
     fmod[fp] := m; fproc[fp] := 0; fpc[fp] := 0; fbase[fp] := sp; fslink[fp] := -1;
     fextra[fp] := 0; fcref[fp] := 0;
+    IF sp + pnlocals[m, 0] >= SYSTEM.L2I(stackCap) THEN GrowStack(sp + pnlocals[m, 0] + 1024) END;  (* 10/12 *)
     INC(fp); sp := sp + pnlocals[m, 0]
   END;
   running := TRUE; oldfp := -1;
@@ -2212,6 +2266,8 @@ BEGIN
   heap := NIL; heapCap := HeapFloor();   (* 02/12: tas extensible, floor from props/env *)
   NEW(heap, heapCap); NEW(blk, heapCap); NEW(gcmark, heapCap); NEW(gcw, heapCap);
   heapUsed := 1; heap[0] := 0;           (* cell 0 reserved: ref 0 = NIL *)
+  stack := NIL; stackCap := StackFloor();  (* 10/12: pile des valeurs extensible, floor from props/env *)
+  NEW(stack, stackCap);
   LoadMod(name, dir);
 
   Run();

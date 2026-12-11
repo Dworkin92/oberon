@@ -242,11 +242,20 @@ Fichier texte `key=value` lu au démarrage dans le répertoire courant, puis dan
 # taille du tas de la VM, en cellules de 8 octets (défaut 8192 = 64 Ko, min 1024)
 # suffixes K / M / G acceptés ; la variable d'env OBERON_HEAP a priorité sur le fichier
 heap=1M
+# taille initiale de la pile des valeurs, en cellules (défaut 65536, min 4096) — 10/12
+# la pile grandit de toute façon x2 à la demande ; ceci ne fixe que la capacité de départ
+# la variable d'env OBERON_STACK a priorité sur le fichier
+stack=256K
 ```
 
 ```bash
 OBERON_HEAP=64M obvm GrosProg.obc    # prioritaire sur oberon.props
+OBERON_STACK=1M obvm GrosProg.obc     # idem pour la pile des valeurs (10/12)
 ```
+
+Lecture depuis un programme Oberon : `SYSTEM.HEAPCAP()` et `SYSTEM.STACKCAP()`
+(retournent la capacité courante, en cellules). Voir `docs/MEMOIRE.md` pour l'organisation
+mémoire complète (pile, frames, tas, code, pools de chaînes, GC).
 
 ### 5.1 Fichier de propriétés **par application** (`X.props`)
 

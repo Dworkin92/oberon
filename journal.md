@@ -474,3 +474,25 @@ Correctif dans `rt.c` (donc aussi dans liboberon.dll → tous les natifs, OC.exe
 - Côté VM.Mod (GC invité conservateur) : on garde le GC à chaque findFree manquant —
   un seuil y fait exploser le tas (le conservateur sur-estime le vivant).
 - Mesures : OC sur obvm 58 s → **2-3 s** (GC on), obc C ~0,1 s ; obvm SetDemo 1 s ; VM.Mod SetDemo 3 s.
+
+## 10/12/2026 (soir, 2) — pile des valeurs configurable + extensible (OBERON_STACK / stack= / STACKCAP)
+
+- **C (`rt.c`)** : `vmInit` lit `stack` comme `heap` (clé props `stack=`, env `OBERON_STACK`
+  prioritaire, défaut 65536, min 4096, max 64M) → `stackCap` initial. La pile grandissait déjà
+  x2 dans `push` (`rt.h`) : l'env ne fixe donc QUE la capacité initiale côté C.
+- **VM.Mod** : `stack` statique 65536 → **`StackArr = POINTER TO ARRAY OF LONGINT`** alloué
+  dans `Main` via `StackFloor()` (mêmes sources que `HeapFloor`, défaut 65536, max 16M),
+  **`GrowStack`** (x2, copie bornée à l'ancienne longueur) appelé à chaque `Push` ET à chaque
+  entrée de frame (H_OP_CALL, H_OP_CALLP, builtins, corps de module) — sinon `sp` dépassait
+  la capacité sans passer par `Push` (bug trouvé par DeepRec : « index out of range in
+  VM.GrowStack »). Closure : le chemin `capBase+total` grandit aussi.
+- **Builtin `SYSTEM.STACKCAP()` = 116** (append-only) : rt.c (dispatch + hasResult),
+  parser.c (déclaration module SYSTEM stage-0), VM.Mod (const + dispatch + hasResult), OC.Mod
+  (const + membre) — OC émet du byte-identique (vérifié sur StackProp).
+- **Tests** : `examples/StackProp.Mod` + 4 phases `props-stack-*` (app-file 131072,
+  env-wins 262144, défaut 65536, guest VM.Mod 98304) ; `examples/DeepRec.Mod` (200 frames ×
+  record inline 513 cellules → pile 102k > 65536, GrowStack vérifié : C stackcap=131072,
+  VM.Mod=134656, résultat 40200 identique partout) ajouté à TESTS_LIST.
+- **Doc** : `docs/MEMOIRE.md` (organisation mémoire complète : cellules taguées, régions,
+  en-têtes d'objets, .obc, GC, tableau des limites/réglages) lié depuis README.md,
+  docs/INSTALL.md §5 (stack=/OBERON_STACK), docs/LANGAGE.md (STACKCAP).

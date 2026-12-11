@@ -52,6 +52,10 @@ Pour vous aider :
 > `Out`/`In`/`Files`/`SYSTEM`, extensions, limitations) : [`docs/LANGAGE.md`](docs/LANGAGE.md)
 > - Référence module par module : [`docs/modules/`](docs/modules/README.md)
 >
+> 🧠 **Organisation de la mémoire de la VM** (cellules 64 bits, adresses taguées, pile,
+> frames, tas, pools de chaînes, GC, réglages `OBERON_HEAP`/`OBERON_STACK`/props) :
+> [`docs/MEMOIRE.md`](docs/MEMOIRE.md)
+>
 > 🗺️ **Feuille de route d'auto-hébergement** (module `SYSTEM`, dispatch rapide
 > par computed goto / variables procédurales, superinstructions, VM puis
 > compilateur écrits en Oberon) : [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md)
@@ -78,6 +82,7 @@ La structure du projet est la suivante :
    docs/
      REPRISE.md             ⭐ point d'entrée rapide après compactage / nouvelle session
      LANGAGE.md             référence du dialecte Oberon supporté
+     MEMOIRE.md             organisation mémoire de la VM (pile, tas, frames, GC, réglages)
      AUTOHEBERGEMENT.md     feuille de route : VM/compilateur auto-hébergés en Oberon
      FFI.md                 accès aux librairies C (SYSTEM 80–95), exemples, portabilité
      INSTALL.md             pré-requis, build, installation OBERON_HOME, manuel des commandes

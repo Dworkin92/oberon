@@ -673,13 +673,21 @@ static VM *vmInit(void) {
   if (e && e[0]) heap0 = obParseSize(e);
   if (heap0 < 1024) heap0 = 1024;
   vm->heapCap = heap0;
+  /* 10/12: initial value stack size, same sources as the heap: OBERON_STACK env
+     (cells, K/M/G ok) > <app>.props key "stack" > oberon.props > 65536.
+     The stack still grows x2 on demand (push), this is only the initial capacity. */
+  long stack0 = obPropLongApp("stack", 65536, gAppProps[0] ? gAppProps : NULL);
+  e = getenv("OBERON_STACK");
+  if (e && e[0]) stack0 = obParseSize(e);
+  if (stack0 < 4096) stack0 = 4096;
+  if (stack0 > 67108864L) stack0 = 67108864L;
   vm->heap = calloc(vm->heapCap, sizeof(Cell));
   vm->mark = calloc(vm->heapCap, 1);
   vm->blkSize = calloc(vm->heapCap, sizeof(int));
   vm->heapUsed = 1; /* cell 0 reserved: ref 0 == NIL */
   vm->freeHead = 0;
   vm->gcNext = 0;   /* 10/12: premier findFree manquant déclenche un GC, qui arme gcNext */
-  vm->stackCap = 65536;
+  vm->stackCap = stack0;
   vm->stack = calloc(vm->stackCap, sizeof(Cell));
   vm->frameCap = 1024;
   vm->frames = calloc(vm->frameCap, sizeof(Frame));
@@ -1034,6 +1042,9 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     case 100: /* SYSTEM.HEAPCAP(): capacity of the VM heap in cells (floor from props/env; grows x2) */
       vm->stack[base] = (Cell)vm->heapCap;
       break;
+    case 116: /* SYSTEM.STACKCAP(): capacity of the value stack in cells (10/12, floor from OBERON_STACK/props; grows x2) */
+      vm->stack[base] = (Cell)vm->stackCap;
+      break;
     case 115: /* SYSTEM.GC(): force mark-sweep, return heapUsed */
       vmGC(vm);
       vm->stack[base] = (Cell)vm->heapUsed;
@@ -1148,6 +1159,7 @@ int builtinHasResult(int id) {
     case 96: /* SYSTEM.ADR */
     case 99: /* SYSTEM.VAL (defensive) */
     case 100: /* SYSTEM.HEAPCAP */
+    case 116: /* SYSTEM.STACKCAP (10/12) */
     case 101: case 102: case 103: /* RUN / CAPTURE / PIPE */
     case 115: /* SYSTEM.GC */
     case 104: case 105: case 106: case 107: case 108: case 109: /* Net with result */

@@ -243,7 +243,7 @@ run_vmetest() {
 }
 
 # optional filter: TESTS="Hello Queens" ./tests/run_tests.sh  (main loop only)
-TESTS_LIST=${TESTS:-"Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN HeapGrow ProcRun NetDemo ListDemo MapDemo SetDemo"}
+TESTS_LIST=${TESTS:-"Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN HeapGrow ProcRun NetDemo ListDemo MapDemo SetDemo DeepRec"}
 for m in $TESTS_LIST; do
   run_test "$m" ""
   run_ctest "$m" ""
@@ -328,5 +328,20 @@ $BIN/ob2c$EXE tests/out/HeapProp.obc -o tests/out/HeapProp.c > /dev/null 2>&1 &&
   { [ "$o" = "65536" ] && { echo "PASS props-app-file-native"; pass=$((pass+1)); } || { echo "FAIL props-app-file-native: got '$o'"; fail=$((fail+1)); }; }
 
 echo "-----------------------------------"
+# ---- 10/12: same for the value stack: OBERON_STACK env > <app>.props "stack" > oberon.props > 65536 ----
+$BIN/obc$EXE examples/StackProp.Mod -o tests/out/StackProp.obc > /dev/null 2>&1
+printf "# per-app stack floor
+stack=131072
+" > tests/out/StackProp.props
+o=$($BIN/obvm$EXE tests/out/StackProp.obc 2>/dev/null | tr -d "")
+[ "$o" = "131072" ] && { echo "PASS props-stack-app-file"; pass=$((pass+1)); } || { echo "FAIL props-stack-app-file: got $o"; fail=$((fail+1)); }
+o=$(OBERON_STACK=262144 $BIN/obvm$EXE tests/out/StackProp.obc 2>/dev/null | tr -d "")
+[ "$o" = "262144" ] && { echo "PASS props-stack-env-wins"; pass=$((pass+1)); } || { echo "FAIL props-stack-env-wins: got $o"; fail=$((fail+1)); }
+mv tests/out/StackProp.props tests/out/StackProp.props.bak
+o=$($BIN/obvm$EXE tests/out/StackProp.obc 2>/dev/null | tr -d "")
+[ "$o" = "65536" ] && { echo "PASS props-stack-default"; pass=$((pass+1)); } || { echo "FAIL props-stack-default: got $o"; fail=$((fail+1)); }
+mv tests/out/StackProp.props.bak tests/out/StackProp.props
+o=$(OBERON_STACK=98304 $BIN/obvm$EXE ../selfhost/VM.obc tests/out/StackProp.obc 2>/dev/null | tr -d "")
+[ "$o" = "98304" ] && { echo "PASS props-stack-guest-vm"; pass=$((pass+1)); } || { echo "FAIL props-stack-guest-vm: got $o"; fail=$((fail+1)); }
 echo "passed: $pass  failed: $fail"
 [ $fail -eq 0 ]

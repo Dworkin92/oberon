@@ -60,6 +60,7 @@ CONST
   B_SYS_HEAPCAP=100;  (* guest heap capacity in cells *)
   B_PROC_RUN=101; B_PROC_CAPTURE=102; B_PROC_PIPE=103;  (* subprocesses (proc_glue.c) *)
   B_SYS_GC=115;  (* SYSTEM.GC(): force mark-sweep, returns heapUsed (C stratum; VM.Mod phase 2) *)
+  B_SYS_STACKCAP=116;  (* 10/12: value-stack capacity in cells (floor from OBERON_STACK/props; grows x2) *)
   B_NET_LISTEN=104; B_NET_ACCEPT=105; B_NET_CONNECT=106; B_NET_UDPBIND=107;
   B_NET_SEND=108; B_NET_RECV=109; B_NET_SENDTO=110; B_NET_RECVFROM=111;
   B_NET_CLOSE=112; B_NET_TIMEOUT=113; B_NET_GETPORT=114;  (* module Net (net_glue.c) *)
@@ -918,6 +919,7 @@ BEGIN
   t2[0] := typeAny; t2[1] := typeAny;
   o := MkBuiltinProc("VAL", B_SYS_VAL, 2, t2, zv); o.typ := typeAny; AppendMember(mh, mt, o);
   o := MkBuiltinProc("HEAPCAP", B_SYS_HEAPCAP, 0, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
+  o := MkBuiltinProc("STACKCAP", B_SYS_STACKCAP, 0, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);  (* 10/12 *)
   o := MkBuiltinProc("GC", B_SYS_GC, 0, t1, z1g); o.typ := typeLongint; AppendMember(mh, mt, o);
   (* subprocesses (proc_glue.c, ids 101-103) *)
   t1[0] := typeCharArrayAny;
