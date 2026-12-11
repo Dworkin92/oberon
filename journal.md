@@ -496,3 +496,19 @@ Correctif dans `rt.c` (donc aussi dans liboberon.dll → tous les natifs, OC.exe
 - **Doc** : `docs/MEMOIRE.md` (organisation mémoire complète : cellules taguées, régions,
   en-têtes d'objets, .obc, GC, tableau des limites/réglages) lié depuis README.md,
   docs/INSTALL.md §5 (stack=/OBERON_STACK), docs/LANGAGE.md (STACKCAP).
+
+## 10/12/2026 (soir, 3) — profilage par opcode de VM.Mod (OBERON_PROFILE=1)
+
+Ajout dans `selfhost/VM.Mod` : tableau parallèle `opid[]` (alloué seulement si
+`OBERON_PROFILE=1`, rempli à la traduction threaded — id handler fusion ou opcode),
+compteur `profCount[opid[cofs+pc]]` dans la boucle `Run`, dump trié (top 30, avec noms)
+à la fin via `DumpProfile`/`OpName`. Zéro coût quand off (vérifié : Queens 1 s, sorties
+identiques). Profils (VM.Mod sur obvm) :
+- **Queens** (~550k instr) : CONST_I 152k, SWAP 74k, JZ 67k, IADD 64k, LOAD_AT 57k,
+  LOAD_GLOBAL 42k, IMUL 37k, ELEM_ADDR 37k, STORE_AT 34k, JMP 25k, LOAD_LOCAL 22k, DUP 20k.
+- **GcStress** (4M+ instr) : ADDR_GLOBAL 1,4M, STORE_AT 1,4M, CONST_I 1,2M, LOAD_GLOBAL 1M,
+  LOAD_AT 1M, TO_ADDR 800k, AADD 800k, JZ 400k, NEW 400k.
+- **Primes** : LOAD_GLOBAL/STORE_AT/LOAD_AT ~540 chacun, ADDR_GLOBAL 545, IADD 541, JZ 421, IMUL+ELEM_ADDR 310.
+Pistes de fusion prioritaires : ELEM_ADDR+LOAD_AT / ELEM_ADDR+STORE_AT (accès tableau),
+TO_ADDR+AADD (champs via pointeur), LOAD_GLOBAL+LOAD_AT, ADDR_GLOBAL+CONST_I+STORE_AT,
+CONST_I+binop, SWAP+binop commutatif.

@@ -97,6 +97,7 @@ CONST
 
 TYPE HeapArr = POINTER TO ARRAY OF LONGINT;  (* 02/12: open array — NEW(heap, n) à longueur runtime *)
      StackArr = POINTER TO ARRAY OF LONGINT; (* 10/12: pile des valeurs extensible, idem *)
+     IntArr = POINTER TO ARRAY OF INTEGER;   (* 10/12: profilage — opid[] parallèle à code[] *)
 
 VAR
   (* ---- guest memory ---- *)
@@ -144,6 +145,7 @@ TYPE Handler = PROCEDURE();
 VAR handlers: ARRAY MAXHAND OF Handler;
 VAR tgt: ARRAY CODESIZE OF BOOLEAN;   (* jump-target map of the proc being translated *)
 VAR fuseId, fuseLen, cs: INTEGER;
+VAR profOn: BOOLEAN; opid: IntArr; profCount: ARRAY MAXHAND OF LONGINT;  (* 10/12: profilage par opcode (OBERON_PROFILE=1) *)
 VAR op, pc, cur, cofs, oldfp, slot, fi, ld, off, lmod, pidx, steps, base: INTEGER;
     g, st, n, i, tag, hres, ok, to, ref: INTEGER;
     e, cr, jb, cf, nl, capBase, bi, bas, prev, k, j, total: INTEGER;
@@ -872,7 +874,7 @@ BEGIN
 END;
 
 PROCEDURE LoadMod(VAR nm: ARRAY 256 OF CHAR; VAR d: ARRAY 256 OF CHAR): INTEGER;
-VAR gid, i, j, k, n, nt, np, ns, nc, b, npar, nloc, clen: INTEGER; v: LONGINT;
+VAR gid, i, j, k, n, nt, np, ns, nc, b, npar, nloc, clen, pstart, pid: INTEGER; v: LONGINT;
 BEGIN
   gid := FindMod(nm);
   IF gid >= 0 THEN RETURN gid END;
@@ -994,6 +996,7 @@ BEGIN
     WHILE i < clen DO
       op := SYSTEM.L2I(fbuf[cs+i]);
       IF (op < 0) OR (op >= OP_COUNT) THEN msgbuf := "bad opcode"; Fatal END;
+      pstart := codeUsed;   (* 10/12: profilage *)
       TryFuse(cs, clen, i);
       IF fuseId >= 0 THEN
         code[codeUsed] := PROCC(handlers[fuseId]); INC(codeUsed);
@@ -1014,6 +1017,11 @@ BEGIN
           FOR j := 0 TO OpLen(op)-1 DO code[codeUsed] := fbuf[cs+i+1+j]; INC(codeUsed) END;
           i := i + 1 + OpLen(op)
         END
+      END;
+      IF profOn THEN   (* 10/12: opid[] = id handler (fusion ou opcode) pour chaque cellule écrite *)
+        IF fuseId >= 0 THEN pid := fuseId ELSE pid := op END;
+        j := pstart;
+        WHILE j < codeUsed DO opid[j] := pid; INC(j) END
       END
     END;
     fcur := cs + clen
@@ -2230,6 +2238,7 @@ BEGIN
       cur := fmod[fp-1]; cofs := pcofs[cur, fproc[fp-1]]; pc := fpc[fp-1]
     END;
     oldfp := fp;
+    IF profOn THEN profCount[opid[cofs + pc]] := profCount[opid[cofs + pc]] + 1 END;   (* 10/12: profilage *)
     h := PROCV(code[cofs + pc]); INC(pc);
     h()
   END
@@ -2238,6 +2247,59 @@ END;
 
 (* ---------- main ---------- *)
 
+
+(* ---------- 10/12: profilage par opcode (OBERON_PROFILE=1) ---------- *)
+PROCEDURE OpName(op: INTEGER);
+BEGIN
+  CASE op OF
+    0: Out.String("NOP") | 1: Out.String("CONST_I") | 2: Out.String("CONST_R") | 3: Out.String("CONST_S")
+  | 4: Out.String("LOAD_LOCAL") | 5: Out.String("STORE_LOCAL") | 6: Out.String("ADDR_LOCAL")
+  | 7: Out.String("LOAD_GLOBAL") | 8: Out.String("STORE_GLOBAL") | 9: Out.String("ADDR_GLOBAL")
+  | 10: Out.String("LOAD_AT") | 11: Out.String("STORE_AT") | 12: Out.String("TO_ADDR")
+  | 13: Out.String("IADD") | 14: Out.String("ISUB") | 15: Out.String("IMUL") | 16: Out.String("IDIV") | 17: Out.String("IMOD")
+  | 18: Out.String("INEG") | 19: Out.String("IABS") | 20: Out.String("IODD")
+  | 21: Out.String("FADD") | 22: Out.String("FSUB") | 23: Out.String("FMUL") | 24: Out.String("FDIV")
+  | 25: Out.String("FNEG") | 26: Out.String("FABS") | 27: Out.String("FFLOOR")
+  | 28: Out.String("I2F") | 29: Out.String("F2I")
+  | 30: Out.String("ILT") | 31: Out.String("ILE") | 32: Out.String("IGT") | 33: Out.String("IGE")
+  | 34: Out.String("IEQ") | 35: Out.String("INE")
+  | 36: Out.String("FLT") | 37: Out.String("FLE") | 38: Out.String("FGT") | 39: Out.String("FGE")
+  | 40: Out.String("FEQ") | 41: Out.String("FNE")
+  | 42: Out.String("EQ") | 43: Out.String("NE") | 44: Out.String("AND") | 45: Out.String("OR") | 46: Out.String("NOT")
+  | 47: Out.String("SET_UNION") | 48: Out.String("SET_DIFF") | 49: Out.String("SET_INTER") | 50: Out.String("SET_MEMBER")
+  | 51: Out.String("JMP") | 52: Out.String("JZ") | 53: Out.String("JNZ") | 54: Out.String("CALL") | 55: Out.String("RET")
+  | 56: Out.String("NEW") | 57: Out.String("ALLOC_ARRAY") | 58: Out.String("LEN") | 59: Out.String("ISTYPE") | 60: Out.String("CHECKTYPE")
+  | 61: Out.String("ELEM_ADDR") | 62: Out.String("COPY") | 63: Out.String("COPY_STR")
+  | 64: Out.String("DUP") | 65: Out.String("DROP") | 66: Out.String("SWAP") | 67: Out.String("SHL") | 68: Out.String("SHR") | 69: Out.String("AADD")
+  | 70: Out.String("CONST_L")
+  | 71: Out.String("LADD") | 72: Out.String("LSUB") | 73: Out.String("LMUL") | 74: Out.String("LDIV") | 75: Out.String("LMOD")
+  | 76: Out.String("LNEG") | 77: Out.String("LABS") | 78: Out.String("LODD")
+  | 79: Out.String("LLT") | 80: Out.String("LLE") | 81: Out.String("LGT") | 82: Out.String("LGE") | 83: Out.String("LEQ") | 84: Out.String("LNE") | 85: Out.String("L2I")
+  | 86: Out.String("JUMPTABLE") | 87: Out.String("DISPOSE") | 88: Out.String("PROCVAL") | 89: Out.String("CALLP")
+  | 90: Out.String("IMIN") | 91: Out.String("IMAX") | 92: Out.String("LMIN") | 93: Out.String("LMAX") | 94: Out.String("FMIN") | 95: Out.String("FMAX")
+  | 96: Out.String("NEW_DYN")
+  | 100: Out.String("FUSE LL+BIN+ST") | 101: Out.String("FUSE LL+BIN") | 102: Out.String("FUSE STK+L+BIN") | 103: Out.String("FUSE LL+BIN+ST")
+  | 104: Out.String("FUSE INC_L") | 105: Out.String("FUSE MOV_LL") | 106: Out.String("FUSE GG+BIN") | 107: Out.String("FUSE GC+BIN")
+  | 108: Out.String("FUSE STK+G+BIN") | 109: Out.String("FUSE GG+BIN+GST") | 110: Out.String("FUSE INC_G") | 111: Out.String("FUSE MOV_GG")
+  ELSE Out.String("?")
+  END
+END OpName;
+
+PROCEDURE DumpProfile();
+VAR i, k, m: INTEGER; mv: LONGINT; done: BOOLEAN;
+BEGIN
+  Out.String("== PROFILE top handlers (OBERON_PROFILE=1) =="); Out.Ln;
+  k := 0; done := FALSE;
+  WHILE (k < 30) & ~done DO
+    m := -1; mv := -1;
+    i := 0; WHILE i < MAXHAND DO IF profCount[i] > mv THEN mv := profCount[i]; m := i END; INC(i) END;
+    IF m < 0 THEN done := TRUE
+    ELSE
+      Out.String("op "); Out.Int(m, 3); Out.String(" count "); Out.Long(mv, 12); Out.String("  "); OpName(m); Out.Ln;
+      profCount[m] := -1; INC(k)
+    END
+  END
+END DumpProfile;
 
 PROCEDURE Main();
 VAR i, j, lastSep: INTEGER;
@@ -2268,9 +2330,17 @@ BEGIN
   heapUsed := 1; heap[0] := 0;           (* cell 0 reserved: ref 0 = NIL *)
   stack := NIL; stackCap := StackFloor();  (* 10/12: pile des valeurs extensible, floor from props/env *)
   NEW(stack, stackCap);
+  profOn := SYSTEM.GETENV("OBERON_PROFILE", envb);   (* 10/12: profilage par opcode *)
+  IF profOn THEN
+    NEW(opid, CODESIZE);
+    i := 0; WHILE i < MAXHAND DO profCount[i] := 0; INC(i) END
+  ELSE
+    opid := NIL
+  END;
   LoadMod(name, dir);
 
   Run();
+  IF profOn THEN DumpProfile END;
   SYSTEM.EXIT(haltCode)
 END;
 
