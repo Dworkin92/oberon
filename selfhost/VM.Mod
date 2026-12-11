@@ -47,6 +47,13 @@ CONST
   F_LL_BIN = 100; F_LC_BIN = 101; F_STK_L_BIN = 102; F_LL_BIN_ST = 103;
   F_INC_L = 104; F_MOV_LL = 105; F_GG_BIN = 106; F_GC_BIN = 107;
   F_STK_G_BIN = 108; F_GG_BIN_GST = 109; F_INC_G = 110; F_MOV_GG = 111;
+  (* 10/12: nouvelles fusions (profilage OBERON_PROFILE=1) *)
+  F_ELEM_LD = 112; F_ELEM_C_ST = 113; F_ELEM_L_ST = 114;   (* ELEM_ADDR+LOAD_AT / +CONST_I+STORE_AT / +LOAD_LOCAL+STORE_AT *)
+  F_LD_TOA_CADD = 115;                                      (* LOAD_AT+TO_ADDR+CONST_I+AADD : adresse champ via pointeur *)
+  F_TOA_ADD = 116; F_TOA_ADD_LD = 117;                      (* TO_ADDR+AADD / +LOAD_AT *)
+  F_AG_C_ST = 118; F_AG_NEW_ST = 119;                        (* ADDR_GLOBAL+CONST_I+STORE_AT / +NEW+STORE_AT *)
+  F_CI_BIN = 120; F_SWAP_CBIN = 121;                         (* CONST_I+binop / SWAP+binop commutatif *)
+  F_PTRF_G_ST = 122; F_PTRF_C_ST = 123;                     (* LD+TOA+CONST+AADD + (LOAD_GLOBAL|CONST_I) + STORE_AT : champ := valeur *)
   MAXHAND = 128;
 
   TAG_PROC = 3;                       (* top byte of a procedure-value cell *)
@@ -676,6 +683,62 @@ BEGIN
       IF (i + 12 <= clen) & NoTgt(i, 12) THEN fuseId := F_MOV_GG; fuseLen := 12 END
     ELSIF IsIntBin(o2) THEN
       IF (i + 7 <= clen) & NoTgt(i, 7) THEN fuseId := F_STK_G_BIN; fuseLen := 7 END
+    END
+  ELSIF SYSTEM.L2I(fbuf[c+i]) = OP_LOAD_AT THEN   (* 10/12: champ via pointeur — mega-fusions d'abord *)
+    IF (i + 8 <= clen) & (SYSTEM.L2I(fbuf[c+i+1]) = OP_TO_ADDR) &
+       (SYSTEM.L2I(fbuf[c+i+2]) = OP_CONST_I) & (SYSTEM.L2I(fbuf[c+i+7]) = OP_AADD) THEN
+      IF (i + 15 <= clen) & (SYSTEM.L2I(fbuf[c+i+8]) = OP_LOAD_GLOBAL) &
+         (SYSTEM.L2I(fbuf[c+i+14]) = OP_STORE_AT) & NoTgt(i, 15) THEN
+        fuseId := F_PTRF_G_ST; fuseLen := 15; RETURN
+      END;
+      IF (i + 14 <= clen) & (SYSTEM.L2I(fbuf[c+i+8]) = OP_CONST_I) &
+         (SYSTEM.L2I(fbuf[c+i+13]) = OP_STORE_AT) & NoTgt(i, 14) THEN
+        fuseId := F_PTRF_C_ST; fuseLen := 14; RETURN
+      END;
+      IF NoTgt(i, 8) THEN fuseId := F_LD_TOA_CADD; fuseLen := 8 END
+    END
+  ELSIF SYSTEM.L2I(fbuf[c+i]) = OP_ELEM_ADDR THEN   (* 10/12: accès tableau *)
+    IF i + 2 <= clen THEN
+      o2 := SYSTEM.L2I(fbuf[c+i+1]);
+      IF o2 = OP_LOAD_AT THEN
+        IF NoTgt(i, 2) THEN fuseId := F_ELEM_LD; fuseLen := 2 END
+      ELSIF o2 = OP_CONST_I THEN
+        IF (i + 7 <= clen) & (SYSTEM.L2I(fbuf[c+i+6]) = OP_STORE_AT) & NoTgt(i, 7) THEN
+          fuseId := F_ELEM_C_ST; fuseLen := 7
+        END
+      ELSIF o2 = OP_LOAD_LOCAL THEN
+        IF (i + 7 <= clen) & (SYSTEM.L2I(fbuf[c+i+6]) = OP_STORE_AT) & NoTgt(i, 7) THEN
+          fuseId := F_ELEM_L_ST; fuseLen := 7
+        END
+      END
+    END
+  ELSIF SYSTEM.L2I(fbuf[c+i]) = OP_TO_ADDR THEN    (* 10/12: TO_ADDR+AADD(+LOAD_AT) — champs via pointeur *)
+    IF (i + 2 <= clen) & (SYSTEM.L2I(fbuf[c+i+1]) = OP_AADD) THEN
+      IF (i + 3 <= clen) & (SYSTEM.L2I(fbuf[c+i+2]) = OP_LOAD_AT) & NoTgt(i, 3) THEN
+        fuseId := F_TOA_ADD_LD; fuseLen := 3
+      ELSIF NoTgt(i, 2) THEN
+        fuseId := F_TOA_ADD; fuseLen := 2
+      END
+    END
+  ELSIF SYSTEM.L2I(fbuf[c+i]) = OP_ADDR_GLOBAL THEN  (* 10/12: stores dans une globale *)
+    IF (i + 12 <= clen) & (SYSTEM.L2I(fbuf[c+i+6]) = OP_CONST_I) &
+       (SYSTEM.L2I(fbuf[c+i+11]) = OP_STORE_AT) & NoTgt(i, 12) THEN
+      fuseId := F_AG_C_ST; fuseLen := 12
+    ELSIF (i + 13 <= clen) & (SYSTEM.L2I(fbuf[c+i+6]) = OP_NEW) &
+       (SYSTEM.L2I(fbuf[c+i+12]) = OP_STORE_AT) & NoTgt(i, 13) THEN
+      fuseId := F_AG_NEW_ST; fuseLen := 13
+    END
+  ELSIF SYSTEM.L2I(fbuf[c+i]) = OP_CONST_I THEN     (* 10/12: CONST_I+binop *)
+    IF i + 6 <= clen THEN
+      o2 := SYSTEM.L2I(fbuf[c+i+5]);
+      IF IsIntBin(o2) & NoTgt(i, 6) THEN fuseId := F_CI_BIN; fuseLen := 6 END
+    END
+  ELSIF SYSTEM.L2I(fbuf[c+i]) = OP_SWAP THEN      (* 10/12: SWAP+binop commutatif *)
+    IF i + 2 <= clen THEN
+      o2 := SYSTEM.L2I(fbuf[c+i+1]);
+      IF ((o2 = OP_IADD) OR (o2 = OP_IMUL) OR (o2 = OP_IEQ) OR (o2 = OP_INE)) & NoTgt(i, 2) THEN
+        fuseId := F_SWAP_CBIN; fuseLen := 2
+      END
     END
   END
 END TryFuse;
@@ -2099,6 +2162,126 @@ END H_F_MOV_GG;
 
 
 
+(* ---------- 10/12: handlers des nouvelles fusions (profilage) ----------
+   Convention: à l'entrée du handler, cofs+pc pointe sur le 1er octet ORIGINAL
+   (l'opcode de tête a été remplacé par le slot handler) ; le handler avance
+   pc de fuseLen-1. *)
+
+PROCEDURE H_F_ELEM_LD();  (* ELEM_ADDR; LOAD_AT — len 2 *)
+BEGIN
+  pc := pc+1;
+  b := Pop(); a := Pop();
+  IF a = 0 THEN msgbuf := "nil pointer dereference"; Fatal END;
+  tg := heap[SYSTEM.L2I(a)];
+  IF tg >= 0 THEN msgbuf := "indexing non-array"; Fatal END;
+  n := SYSTEM.L2I(-tg); t := heap[SYSTEM.L2I(a) + n + 1];
+  IF (b < 0) OR (b >= t) THEN msgbuf := "index out of range"; Fatal END;
+  Push(MemRead(SYSTEM.LSH(2, 56) + a + n + 3 + b))
+END H_F_ELEM_LD;
+
+PROCEDURE H_F_ELEM_C_ST();  (* ELEM_ADDR; CONST_I c; STORE_AT — len 7 *)
+BEGIN
+  u := RD32(cofs+pc+1); pc := pc+6;
+  b := Pop(); a := Pop();
+  IF a = 0 THEN msgbuf := "nil pointer dereference"; Fatal END;
+  tg := heap[SYSTEM.L2I(a)];
+  IF tg >= 0 THEN msgbuf := "indexing non-array"; Fatal END;
+  n := SYSTEM.L2I(-tg); t := heap[SYSTEM.L2I(a) + n + 1];
+  IF (b < 0) OR (b >= t) THEN msgbuf := "index out of range"; Fatal END;
+  MemWrite(SYSTEM.LSH(2, 56) + a + n + 3 + b, ToI32(u))
+END H_F_ELEM_C_ST;
+
+PROCEDURE H_F_ELEM_L_ST();  (* ELEM_ADDR; LOAD_LOCAL u; STORE_AT — len 7 *)
+BEGIN
+  u := RD32(cofs+pc+1); pc := pc+6;
+  rv := stack[LocalSlot(u)];
+  b := Pop(); a := Pop();
+  IF a = 0 THEN msgbuf := "nil pointer dereference"; Fatal END;
+  tg := heap[SYSTEM.L2I(a)];
+  IF tg >= 0 THEN msgbuf := "indexing non-array"; Fatal END;
+  n := SYSTEM.L2I(-tg); t := heap[SYSTEM.L2I(a) + n + 1];
+  IF (b < 0) OR (b >= t) THEN msgbuf := "index out of range"; Fatal END;
+  MemWrite(SYSTEM.LSH(2, 56) + a + n + 3 + b, rv)
+END H_F_ELEM_L_ST;
+
+PROCEDURE H_F_LD_TOA_CADD();  (* LOAD_AT; TO_ADDR; CONST_I c; AADD — len 8 : push adresse taguée du champ *)
+BEGIN
+  u := RD32(cofs+pc+2); pc := pc+7;
+  a := MemRead(Pop());   (* LOAD_AT pas encore exécuté : dépiler l'adr taguée, lire la réf raw *)
+  Push(SYSTEM.LSH(2, 56) + a + ToI32(u))
+END H_F_LD_TOA_CADD;
+
+PROCEDURE H_F_PTRF_G_ST();  (* LOAD_AT; TO_ADDR; CONST_I c; AADD; LOAD_GLOBAL m,o; STORE_AT — len 15 *)
+VAR m: INTEGER; o: LONGINT;
+BEGIN
+  u := RD32(cofs+pc+2); m := SYSTEM.L2I(code[cofs+pc+8]); o := RD32(cofs+pc+9); pc := pc+14;
+  a := MemRead(Pop());
+  MemWrite(SYSTEM.LSH(2, 56) + a + ToI32(u), globals[GSlot(m, o)])
+END H_F_PTRF_G_ST;
+
+PROCEDURE H_F_PTRF_C_ST();  (* LOAD_AT; TO_ADDR; CONST_I c; AADD; CONST_I v; STORE_AT — len 14 *)
+VAR v2: LONGINT;
+BEGIN
+  u := RD32(cofs+pc+2); v2 := RD32(cofs+pc+8); pc := pc+13;
+  a := MemRead(Pop());
+  MemWrite(SYSTEM.LSH(2, 56) + a + ToI32(u), ToI32(v2))
+END H_F_PTRF_C_ST;
+
+PROCEDURE H_F_TOA_ADD();  (* TO_ADDR; AADD — len 2 *)
+BEGIN
+  pc := pc+1;
+  b := Pop(); a := Pop();
+  Push(SYSTEM.LSH(2, 56) + a + b)
+END H_F_TOA_ADD;
+
+PROCEDURE H_F_TOA_ADD_LD();  (* TO_ADDR; AADD; LOAD_AT — len 3 *)
+BEGIN
+  pc := pc+2;
+  b := Pop(); a := Pop();
+  Push(MemRead(SYSTEM.LSH(2, 56) + a + b))
+END H_F_TOA_ADD_LD;
+
+PROCEDURE H_F_AG_C_ST();  (* ADDR_GLOBAL m,o; CONST_I c; STORE_AT — len 12 *)
+VAR m: INTEGER; o: LONGINT;
+BEGIN
+  m := SYSTEM.L2I(code[cofs+pc]); o := RD32(cofs+pc+1); u := RD32(cofs+pc+6); pc := pc+11;
+  MemWrite(SYSTEM.LSH(1, 56) + SYSTEM.LSH(map[cur, m], 48) + o, ToI32(u))
+END H_F_AG_C_ST;
+
+PROCEDURE H_F_AG_NEW_ST();  (* ADDR_GLOBAL m,o; NEW lmod,tidx; STORE_AT — len 13 *)
+VAR m, lm, ti: INTEGER; o: LONGINT;
+BEGIN
+  m := SYSTEM.L2I(code[cofs+pc]); o := RD32(cofs+pc+1);
+  lm := SYSTEM.L2I(code[cofs+pc+6]); ti := SYSTEM.L2I(RD32(cofs+pc+7)); pc := pc+12;
+  g := map[cur, lm];
+  IF tkind[g, ti] # TK_POINTER THEN msgbuf := "NEW on non-pointer type"; Fatal END;
+  to := tto[g, ti];
+  IF tkind[g, to] = TK_RECORD THEN
+    tag := rtPtrTag[g, ti]; n := rtPtrSize[g, ti];
+    IF tag = 0 THEN msgbuf := "NEW on non-record pointer"; Fatal END;
+    slot := HeapAlloc(2 + n); heap[slot] := tag; heap[slot+1] := n;
+    MemWrite(SYSTEM.LSH(1, 56) + SYSTEM.LSH(map[cur, m], 48) + o, slot)
+  ELSIF tkind[g, to] = TK_ARRAY THEN
+    IF ttotal[g, to] = 1073741823 THEN msgbuf := "NEW on open array pointer"; Fatal END;
+    MemWrite(SYSTEM.LSH(1, 56) + SYSTEM.LSH(map[cur, m], 48) + o, AllocArray(g, to))
+  ELSE msgbuf := "NEW on unsupported pointee"; Fatal
+  END
+END H_F_AG_NEW_ST;
+
+PROCEDURE H_F_CI_BIN();  (* CONST_I c; binop — len 6 *)
+BEGIN
+  u := RD32(cofs+pc); op := SYSTEM.L2I(code[cofs+pc+4]); pc := pc+5;
+  b := ToI32(u); a := Pop();
+  Push(IntBin(op, a, b))
+END H_F_CI_BIN;
+
+PROCEDURE H_F_SWAP_CBIN();  (* SWAP; binop commutatif — len 2 *)
+BEGIN
+  op := SYSTEM.L2I(code[cofs+pc]); pc := pc+1;
+  b := Pop(); a := Pop();
+  Push(IntBin(op, a, b))
+END H_F_SWAP_CBIN;
+
 PROCEDURE InitHandlers();
 BEGIN
   handlers[OP_LOAD_LOCAL] := H_OP_LOAD_LOCAL;
@@ -2210,6 +2393,19 @@ BEGIN
   handlers[F_GG_BIN_GST] := H_F_GG_BIN_GST;
   handlers[F_INC_G] := H_F_INC_G;
   handlers[F_MOV_GG] := H_F_MOV_GG;
+  (* 10/12: nouvelles fusions *)
+  handlers[F_ELEM_LD] := H_F_ELEM_LD;
+  handlers[F_ELEM_C_ST] := H_F_ELEM_C_ST;
+  handlers[F_ELEM_L_ST] := H_F_ELEM_L_ST;
+  handlers[F_LD_TOA_CADD] := H_F_LD_TOA_CADD;
+  handlers[F_PTRF_G_ST] := H_F_PTRF_G_ST;
+  handlers[F_PTRF_C_ST] := H_F_PTRF_C_ST;
+  handlers[F_TOA_ADD] := H_F_TOA_ADD;
+  handlers[F_TOA_ADD_LD] := H_F_TOA_ADD_LD;
+  handlers[F_AG_C_ST] := H_F_AG_C_ST;
+  handlers[F_AG_NEW_ST] := H_F_AG_NEW_ST;
+  handlers[F_CI_BIN] := H_F_CI_BIN;
+  handlers[F_SWAP_CBIN] := H_F_SWAP_CBIN;
 END InitHandlers;
 
 (* ---------- the interpreter: threaded-code dispatch ----------
@@ -2281,6 +2477,11 @@ BEGIN
   | 100: Out.String("FUSE LL+BIN+ST") | 101: Out.String("FUSE LL+BIN") | 102: Out.String("FUSE STK+L+BIN") | 103: Out.String("FUSE LL+BIN+ST")
   | 104: Out.String("FUSE INC_L") | 105: Out.String("FUSE MOV_LL") | 106: Out.String("FUSE GG+BIN") | 107: Out.String("FUSE GC+BIN")
   | 108: Out.String("FUSE STK+G+BIN") | 109: Out.String("FUSE GG+BIN+GST") | 110: Out.String("FUSE INC_G") | 111: Out.String("FUSE MOV_GG")
+  | 112: Out.String("FUSE ELEM+LOAD") | 113: Out.String("FUSE ELEM+C+ST") | 114: Out.String("FUSE ELEM+L+ST")
+  | 115: Out.String("FUSE LD+TOA+C+ADD") | 116: Out.String("FUSE TOA+ADD") | 117: Out.String("FUSE TOA+ADD+LD")
+  | 118: Out.String("FUSE AG+C+ST") | 119: Out.String("FUSE AG+NEW+ST")
+  | 120: Out.String("FUSE C+BIN") | 121: Out.String("FUSE SWAP+CBIN")
+  | 122: Out.String("FUSE PTRF+G+ST") | 123: Out.String("FUSE PTRF+C+ST")
   ELSE Out.String("?")
   END
 END OpName;

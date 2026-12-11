@@ -512,3 +512,21 @@ identiques). Profils (VM.Mod sur obvm) :
 Pistes de fusion prioritaires : ELEM_ADDR+LOAD_AT / ELEM_ADDR+STORE_AT (accès tableau),
 TO_ADDR+AADD (champs via pointeur), LOAD_GLOBAL+LOAD_AT, ADDR_GLOBAL+CONST_I+STORE_AT,
 CONST_I+binop, SWAP+binop commutatif.
+
+## 10/12/2026 (soir, 4) — superinstructions n°2 dans VM.Mod (12 nouvelles fusions, guidées par OBERON_PROFILE)
+
+Nouvelles fusions peephole (ids F_* 112-123, append-only, MAXHAND=128) + handlers H_F_* :
+- **F_ELEM_LD / F_ELEM_C_ST / F_ELEM_L_ST** (112-114) : ELEM_ADDR+LOAD_AT / +CONST_I+STORE_AT /
+  +LOAD_LOCAL+STORE_AT — accès tableau 2-3 dispatchs → 1, bounds-check conservé.
+- **F_LD_TOA_CADD / F_PTRF_G_ST / F_PTRF_C_ST** (115, 122, 123) : champ via pointeur
+  `LOAD_AT+TO_ADDR+CONST_I+AADD` (+ valeur + STORE_AT) — jusqu'à 6 dispatchs → 1.
+  **Piège** : dans une fusion, le handler remplace TOUTE la séquence — il faut inclure
+  l'effet du LOAD_AT de tête (`a := MemRead(Pop())`), sinon on re-tague une adresse déjà
+  taguée → « bad address » (bug trouvé par SetDemo/GcStress, corrigé).
+- **F_TOA_ADD / F_TOA_ADD_LD** (116-117) : TO_ADDR+AADD(+LOAD_AT).
+- **F_AG_C_ST / F_AG_NEW_ST** (118-119) : ADDR_GLOBAL+CONST_I+STORE_AT et ADDR_GLOBAL+NEW+STORE_AT
+  (NEW(p) sur globale : 3 dispatchs → 1).
+- **F_CI_BIN / F_SWAP_CBIN** (120-121) : CONST_I+binop, SWAP+binop commutatif (IADD/IMUL/IEQ/INE).
+Résultats (VM.Mod sur obvm) : Queens 673k → 508k dispatchs (-25%), GcStress 8,4M → 4,4M (-48%) ;
+sorties identiques partout (Queens/Primes/GcStress/SetDemo/DeepRec/RecVar/Closure OK).
+Profiling : `OBERON_PROFILE=1 obvm VM.obc X.obc` → top-30 handlers avec noms en fin de run.
