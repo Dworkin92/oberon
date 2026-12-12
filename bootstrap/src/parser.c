@@ -548,7 +548,12 @@ static Cell constFactor(Type **t) {
   if (sym == S_IDENT) {
     char n[64]; strcpy(n, name); nextSym();
     Obj *o = lookup(n);
-    if (!o || o->cls != CL_CONST) obError(line, "'%s' is not a constant", n);
+    if (o && o->cls == CL_MODULE) {   /* 12/12: constante qualifiée K.C */
+      expect(S_DOT);
+      char n2[64]; readIdent(n2);
+      o = lookupIn(o->members, n2);
+      if (!o || o->cls != CL_CONST) obError(line, "'%s.%s' is not a constant", n, n2);
+    } else if (!o || o->cls != CL_CONST) obError(line, "'%s' is not a constant", n);
     *t = o->type;
     return o->cval;
   }

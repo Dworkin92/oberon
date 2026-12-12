@@ -599,3 +599,17 @@ les noms d'origine lus dans le .obc (`tnames[]` C / `tNames[]` OC.Mod) — un al
 garde son nom d'export. VM.Mod : règle du point dans le qname `tq[]` (alias de tags inchangé).
 Vérifié : alias pointeur + alias record cross-module, assignation, `IS` — C, OC (byte-identique),
 VM.Mod invité et natifs. Nouvel exemple `examples/XAlM/XAlB/XAlC.Mod` dans TESTS_LIST.
+
+## 12/12/2026 (soir 2) — bug 4 : constantes qualifiées cross-module (K.C)
+
+Deux causes :
+1. `constFactor` (parser.c / OC.Mod ConstFactor) ne gérait pas l'ident qualifié `K.C`
+   dans les expressions constantes (déclarations CONST, labels CASE, dimensions) ->
+   "'K' is not a constant". Corrigé : si le 1er ident est un module, lookup du membre const.
+2. `writeModule` (module.c / OC.Mod) enregistrait les types des **constantes après** avoir
+   sérialisé la section types : les `tidx` des consts exportées pointaient hors de la section
+   -> type garbage au chargement -> "assignment/argument type mismatch" sur `K.Max`/`K.Flag`
+   en expression générale. Corrigé : pré-pass `registerTypeDeep` sur `m->consts` AVANT le count.
+
+Vérifié : `CONST Lim = K.Max + 2`, `CASE x OF ... | K.Max:`, `b := K.Flag`, `Out.Int(K.Max, 0)`
+— C, OC byte-identique, VM.Mod. Exemple `examples/KC.Mod` + `XConst.Mod` dans TESTS_LIST.

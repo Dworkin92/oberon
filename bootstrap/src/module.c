@@ -264,6 +264,7 @@ void writeModule(Module *m, FILE *f) {
      (basic types, imported types) are re-registered for THIS module */
   gTypeStamp++;
   for (Obj *o = m->globals; o; o = o->nextGlobal) registerTypeDeep(m, o->type);
+  for (Obj *o = m->consts; o; o = o->nextConst) registerTypeDeep(m, o->type); /* 12/12: types des constantes AVANT le count (sinon tidx hors section) */
   for (int i = 0; i < m->nprocs; i++) {
     Proc *p = &m->procs[i];
     for (int j = 0; j < p->nparams; j++) registerTypeDeep(m, p->params[j]->type);

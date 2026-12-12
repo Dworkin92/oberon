@@ -1086,7 +1086,7 @@ BEGIN
 END ConstSimple;
 
 PROCEDURE ConstFactor(VAR t: Type): LONGINT;
-VAR v, a, b, i: LONGINT; o: Obj; n: ARRAY 64 OF CHAR; s: LONGINT; t2: Type;
+VAR v, a, b, i: LONGINT; o: Obj; n, n2: ARRAY 64 OF CHAR; s: LONGINT; t2: Type;
 BEGIN
   IF OCS.sym = S_INT THEN
     v := OCS.ival; OCS.Next;
@@ -1123,7 +1123,13 @@ BEGIN
   IF OCS.sym = S_IDENT THEN
     CopyStr(OCS.name, n); OCS.Next;
     o := Lookup(n);
-    IF (o = NIL) OR (o.cls # CL_CONST) THEN ErrN("is not a constant", n) END;
+    IF (o # NIL) & (o.cls = CL_MODULE) THEN   (* 12/12: constante qualifiée K.C *)
+      Expect(S_DOT);
+      CopyStr(OCS.name, n2); OCS.Next;
+      o := LookupIn(o.members, n2);
+      IF (o = NIL) OR (o.cls # CL_CONST) THEN ErrN("is not a constant", n2) END
+    ELSIF (o = NIL) OR (o.cls # CL_CONST) THEN ErrN("is not a constant", n)
+    END;
     t := o.typ;
     RETURN o.cval
   END;
@@ -3344,6 +3350,8 @@ BEGIN
   INC(gStamp);
   o := globalsList;
   WHILE o # NIL DO RegisterTypeDeep(o.typ); o := o.nextGlobal END;
+  o := constsList;   (* 12/12: types des constantes AVANT le count (sinon tidx hors section types) *)
+  WHILE o # NIL DO RegisterTypeDeep(o.typ); o := o.nextConst END;
   i := 0;
   WHILE i < nprocs DO
     p := procs[i];
