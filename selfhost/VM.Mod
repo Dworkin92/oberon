@@ -121,6 +121,11 @@ VAR
   (* ---- per-module tables ---- *)
   nmods: INTEGER;
   modName: ARRAY MAXMOD, 64 OF CHAR;
+  obcVer: INTEGER;   (* 12/12: version du .obc en cours (1 ou 2) *)
+  tname2: ARRAY 256 OF CHAR;   (* 12/12: defMod lu dans les .obc v2 *)
+  tq: ARRAY 65536 OF CHAR; tqN: INTEGER;   (* pool de qnames "defMod.name" pour l'alias de tags *)
+  tqG, tqK: ARRAY 2048 OF INTEGER; tqE: INTEGER;  (* entrées du pool: gid, typeidx *)
+  tqOf: ARRAY MAXMOD, MAXTYPE OF INTEGER;  (* offset du qname de chaque type, 0 = aucun *)
   map: ARRAY MAXMOD, MAXMOD OF INTEGER;                  (* map[g][localMod] -> gid *)
   gbase, gsize: ARRAY MAXMOD OF INTEGER;
   ntypes: ARRAY MAXMOD OF INTEGER;
@@ -936,8 +941,17 @@ BEGIN
   RETURN -1
 END;
 
+(* 12/12: compare le qname stocké à l'offset a dans tq avec celui du type (g,k) *)
+PROCEDURE StrEqAt(a, g, k: INTEGER): BOOLEAN;
+VAR b, i: INTEGER;
+BEGIN
+  b := tqOf[g, k]; i := 0;
+  WHILE (tq[a+i] = tq[b+i]) & (tq[a+i] # 0X) DO INC(i) END;
+  RETURN tq[a+i] = tq[b+i]
+END StrEqAt;
+
 PROCEDURE LoadMod(VAR nm: ARRAY 256 OF CHAR; VAR d: ARRAY 256 OF CHAR): INTEGER;
-VAR gid, i, j, k, n, nt, np, ns, nc, b, npar, nloc, clen, pstart, pid: INTEGER; v: LONGINT;
+VAR gid, i, j, k, n, nt, np, ns, nc, b, npar, nloc, clen, pstart, pid: INTEGER; v: LONGINT; found: BOOLEAN;
 BEGIN
   gid := FindMod(nm);
   IF gid >= 0 THEN RETURN gid END;
@@ -948,10 +962,12 @@ BEGIN
   IF ~TryDirs(d, nm) THEN
     Out.String("vm: cannot open "); Out.String(nm); Out.Ln; SYSTEM.EXIT(1)
   END;
-  (* magic "OBC7" + version 1 *)
-  IF (RU8() # 79) OR (RU8() # 66) OR (RU8() # 67) OR (RU8() # 55) OR (RU32() # 1) THEN
+  (* magic "OBC7" + version 1 ou 2 (12/12: v2 = defMod par type) *)
+  IF (RU8() # 79) OR (RU8() # 66) OR (RU8() # 67) OR (RU8() # 55) THEN
     msgbuf := "bad .obc file"; Fatal
   END;
+  obcVer := SYSTEM.L2I(RU32());
+  IF (obcVer # 1) & (obcVer # 2) THEN msgbuf := "bad .obc version"; Fatal END;
   RStr(tname); (* module name *)
   n := SYSTEM.L2I(RU32()); (* nimports *)
   IF n >= MAXMOD THEN msgbuf := "too many imports"; Fatal END;
@@ -978,7 +994,14 @@ BEGIN
   IF nt > MAXTYPE THEN msgbuf := "too many types"; Fatal END;
   ntypes[gid] := nt;
   FOR k := 0 TO nt-1 DO
-    j := RU8(); RStr(tname); RU8(); (* kind, name, exported *)
+    j := RU8(); RStr(tname); (* kind, name *)
+    (* 12/12: defMod (v2) ; v1 -> nom du module courant — ordre d'écriture: kind, name, defMod, exported *)
+    IF obcVer = 2 THEN RStr(tname2)
+    ELSE
+      i := 0; WHILE (i < 63) & (modName[gid, i] # 0X) DO tname2[i] := modName[gid, i]; INC(i) END; tname2[i] := 0X
+    END;
+    RU8(); (* exported *)
+    tqOf[gid, k] := 0;
     tkind[gid, k] := j; tbase[gid, k] := -1; tto[gid, k] := -1; telem[gid, k] := -1;
     tpayload[gid, k] := 0; tndim[gid, k] := 0; ttotal[gid, k] := 1;
     IF j = TK_ARRAY THEN
@@ -1006,14 +1029,38 @@ BEGIN
       n := SYSTEM.L2I(RU32());
       FOR i := 0 TO n-1 DO RU32(); RU8() END;
       RU32()
+    END;
+    (* 12/12: enregistrer le qname "defMod.name" des types composites nommés (alias de tags plus bas) *)
+    IF (tname[0] # 0X) & ((j = TK_ARRAY) OR (j = TK_RECORD) OR (j = TK_POINTER) OR (j = TK_PROC)) THEN
+      IF tqN + 160 < 65536 THEN
+        tqOf[gid, k] := tqN;
+        i := 0; WHILE (i < 63) & (tname2[i] # 0X) DO tq[tqN] := tname2[i]; INC(tqN); INC(i) END;
+        tq[tqN] := CHR(46); INC(tqN);
+        i := 0; WHILE (i < 95) & (tname[i] # 0X) DO tq[tqN] := tname[i]; INC(tqN); INC(i) END;
+        tq[tqN] := 0X; INC(tqN)
+      END
     END
   END;
-  (* runtime tags for records *)
+  (* runtime tags for records — 12/12: alias par qname (même type record = même tag cross-module) *)
   FOR k := 0 TO nt-1 DO
     IF tkind[gid, k] = TK_RECORD THEN
-      INC(tagCounter);
-      IF tagCounter >= 1024 THEN msgbuf := "too many record types"; Fatal END;
-      rtTag[gid, k] := tagCounter; vmTagBase[tagCounter] := 0
+      found := FALSE;
+      IF tqOf[gid, k] > 0 THEN
+        i := 0;
+        WHILE (i < tqE) & ~found DO
+          IF StrEqAt(tqOf[gid, k], tqG[i], tqK[i]) THEN
+            rtTag[gid, k] := rtTag[tqG[i], tqK[i]];   (* alias vers le tag d'origine *)
+            found := TRUE
+          ELSE INC(i)
+          END
+        END
+      END;
+      IF ~found THEN   (* pas d'alias : nouveau tag, on enregistre le qname *)
+        INC(tagCounter);
+        IF tagCounter >= 1024 THEN msgbuf := "too many record types"; Fatal END;
+        rtTag[gid, k] := tagCounter; vmTagBase[tagCounter] := 0;
+        IF (tqOf[gid, k] > 0) & (tqE < 2048) THEN tqG[tqE] := gid; tqK[tqE] := k; INC(tqE) END
+      END
     END
   END;
   FOR k := 0 TO nt-1 DO
@@ -2523,7 +2570,7 @@ BEGIN
   i := lastSep + 1; j := 0;
   WHILE (path[i] # 0X) & (path[i] # CHR(46)) DO name[j] := path[i]; INC(i); INC(j) END;
   name[j] := 0X;
-  nmods := 0; heapUsed := 0; freeHead := 0; codeUsed := 0; globalsUsed := 0; tagCounter := 0; gcNext := 0;
+  nmods := 0; heapUsed := 0; freeHead := 0; codeUsed := 0; globalsUsed := 0; tagCounter := 0; gcNext := 0; tqN := 1; tqE := 0;
   fp := 0; sp := 0; running := FALSE; haltCode := 0;
   InitHandlers();
   heap := NIL; heapCap := HeapFloor();   (* 02/12: tas extensible, floor from props/env *)

@@ -198,6 +198,7 @@ static void writeType(Module *m, FILE *f, TypeDef *td) {
   Type *t = td->t;
   wU8(f, t->kind);
   wStr(f, t->name);
+  wStr(f, t->defMod);   /* 12/12: format v2 — module définissant le type (canonicalisation cross-module) */
   wU8(f, td->exported);
   switch (t->kind) {
     case TK_ARRAY:
@@ -269,7 +270,7 @@ void writeModule(Module *m, FILE *f) {
     registerTypeDeep(m, p->result);
   }
   fwrite("OBC7", 1, 4, f);
-  wU32(f, 1); /* version */
+  wU32(f, 2); /* version 2 (12/12): defMod sérialisé par type ; le loader accepte aussi v1 */
   wStr(f, m->name);
   wU32(f, m->nimports);
   for (int i = 0; i < m->nimports; i++) wStr(f, m->imports[i]);
@@ -373,11 +374,26 @@ int findModuleFile(const char *name, const char *dir, int allowMod, char *out, i
   return 0;
 }
 
+/* 12/12: canonicalisation des types nommés par "defMod.name" — un type record/pointeur
+   embarqué dans plusieurs .obc (via les imports) est chargé UNE SEULE fois : même pointeur
+   Type partout, donc typeEquals (nominal sur les records) marche cross-module. */
+typedef struct { char q[160]; Type *t; } CanonEnt;
+static CanonEnt gCanon[4096];
+static int gCanonN = 0;
+static Type *canonLookup(const char *q) {
+  for (int i = 0; i < gCanonN; i++) if (!strcmp(gCanon[i].q, q)) return gCanon[i].t;
+  return NULL;
+}
+static void canonRegister(const char *q, Type *t) {
+  if (gCanonN < 4096) { strncpy(gCanon[gCanonN].q, q, 159); gCanon[gCanonN].q[159] = 0; gCanon[gCanonN].t = t; gCanonN++; }
+}
+
 LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
   Rd r = { data, len, 0 };
   if (len < 8 || memcmp(data, "OBC7", 4) != 0) return NULL;
   r.pos = 4;
-  if (rU32(&r) != 1) return NULL;
+  uint32_t ver = rU32(&r);
+  if (ver != 1 && ver != 2) return NULL;   /* 12/12: v2 = defMod par type ; v1 accepté (defMod = nom du module) */
   LoadedModule *lm = calloc(1, sizeof(LoadedModule));
   char *s = rStr(&r); strncpy(lm->name, s, 63); free(s);
   int ni = (int)rU32(&r);
@@ -400,9 +416,11 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
   int nt = (int)rU32(&r);
   lm->ntypes = nt;
   lm->types = calloc(nt ? nt : 1, sizeof(Type *));
+  char *replaced = calloc(nt ? nt : 1, 1);   /* 12/12: entrées remplacées par un type canonique (déjà résolu) */
   for (int i = 0; i < nt; i++) {
     int k = rU8(&r);
     char *tn = rStr(&r);
+    char *dm = (ver == 2) ? rStr(&r) : NULL;   /* 12/12: defMod (v2) ; v1 -> nom du module courant */
     rU8(&r); /* exported flag */
     Type *t;
     switch (k) {
@@ -416,7 +434,9 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
       case TK_BYTE: t = typeByte; break;
       default: t = newType(k); break;
     }
-    strncpy(t->name, tn, 63); free(tn);
+    strncpy(t->name, tn, 63);
+    strncpy(t->defMod, dm ? dm : lm->name, 63);
+    if (dm) free(dm);
     lm->types[i] = t;
     switch (k) {
       case TK_ARRAY: {
@@ -467,9 +487,23 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
       }
       default: break;
     }
+    /* 12/12: canonicalisation par nom qualifié defMod.name (types composites nommés seulement) */
+    if (tn[0] && (k == TK_ARRAY || k == TK_RECORD || k == TK_POINTER || k == TK_PROC)) {
+      char q[160];
+      snprintf(q, sizeof q, "%s.%s", t->defMod, tn);
+      Type *canon = canonLookup(q);
+      if (canon && canon->kind == k) {
+        lm->types[i] = canon;   /* même pointeur que le module d'origine -> typeEquals OK cross-module */
+        replaced[i] = 1;
+      } else {
+        canonRegister(q, t);
+      }
+    }
+    free(tn);
   }
   /* fix cross references */
   for (int i = 0; i < nt; i++) {
+    if (replaced[i]) continue;   /* 12/12: type canonique déjà résolu — ne PAS re-résoudre ses pointeurs */
     Type *t = lm->types[i];
     if (t->kind == TK_ARRAY) t->elem = resolveIdx((uintptr_t)t->elem, lm->types, nt);
     else if (t->kind == TK_POINTER) t->to = resolveIdx((uintptr_t)t->to, lm->types, nt);
@@ -484,6 +518,7 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
       t->result = t->result ? resolveIdx((uintptr_t)t->result - 1, lm->types, nt) : NULL;
     }
   }
+  free(replaced);
   for (Obj *o = lm->exportedVars; o; o = o->next)
     o->type = resolveIdx((uintptr_t)o->type - 1, lm->types, nt);
 

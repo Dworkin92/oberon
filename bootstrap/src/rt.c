@@ -577,31 +577,39 @@ static VMMod *loadModMem(VM *vm, LoadedModule *lm, const char *dir, int *tc) {
   m->rtPtrSize = calloc(lm->ntypes ? lm->ntypes : 1, sizeof(int));
   for (int i = 0; i < lm->ntypes; i++) {
     Type *t = lm->types[i];
-    t->gtype = nGTypes;                       /* global type id for GC (array headers) */
-    if (nGTypes >= capGTypes) {
-      int oldCap = capGTypes;
-      capGTypes = capGTypes * 2 + 256;
-      gTypes = realloc(gTypes, capGTypes * sizeof(Type *));
-      memset(gTypes + oldCap, 0, (capGTypes - oldCap) * sizeof(Type *));
+    /* 12/12: types canoniques (partagés entre modules) : gtype/tag assignés UNE fois */
+    if (t->gtype < 0) {
+      t->gtype = nGTypes;                     /* global type id for GC (array headers) */
+      if (nGTypes >= capGTypes) {
+        int oldCap = capGTypes;
+        capGTypes = capGTypes * 2 + 256;
+        gTypes = realloc(gTypes, capGTypes * sizeof(Type *));
+        memset(gTypes + oldCap, 0, (capGTypes - oldCap) * sizeof(Type *));
+      }
+      gTypes[nGTypes++] = t;
     }
-    gTypes[nGTypes++] = t;
     if (t->kind == TK_RECORD) {
-      (*tc)++;
-      m->rtTag[i] = *tc;
-      if (*tc >= vmTagBaseCap) {
-        int oldCap = vmTagBaseCap;
-        vmTagBaseCap = vmTagBaseCap * 2 + 256;
-        vmTagBase = realloc(vmTagBase, vmTagBaseCap * sizeof(int));
-        memset(vmTagBase + oldCap, 0, (vmTagBaseCap - oldCap) * sizeof(int));
+      if (t->rtTag) {
+        m->rtTag[i] = t->rtTag;               /* 12/12: même tag que dans le module d'origine */
+      } else {
+        (*tc)++;
+        t->rtTag = *tc;
+        m->rtTag[i] = *tc;
+        if (*tc >= vmTagBaseCap) {
+          int oldCap = vmTagBaseCap;
+          vmTagBaseCap = vmTagBaseCap * 2 + 256;
+          vmTagBase = realloc(vmTagBase, vmTagBaseCap * sizeof(int));
+          memset(vmTagBase + oldCap, 0, (vmTagBaseCap - oldCap) * sizeof(int));
+        }
+        vmTagBase[*tc] = 0;
+        if (*tc >= capTagType) {
+          int oldCap = capTagType;
+          capTagType = capTagType * 2 + 256;
+          gTagType = realloc(gTagType, capTagType * sizeof(Type *));
+          memset(gTagType + oldCap, 0, (capTagType - oldCap) * sizeof(Type *));
+        }
+        gTagType[*tc] = t;                    /* record tag -> Type for GC tracing */
       }
-      vmTagBase[*tc] = 0;
-      if (*tc >= capTagType) {
-        int oldCap = capTagType;
-        capTagType = capTagType * 2 + 256;
-        gTagType = realloc(gTagType, capTagType * sizeof(Type *));
-        memset(gTagType + oldCap, 0, (capTagType - oldCap) * sizeof(Type *));
-      }
-      gTagType[*tc] = t;                      /* record tag -> Type for GC tracing */
     }
   }
   /* base tags + pointer info */

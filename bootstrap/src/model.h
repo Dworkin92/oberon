@@ -43,7 +43,9 @@ struct Type {
   int nparams;
   Type *result;         /* NULL for non-function procedure types */
   int visited;     /* internal: stamp == gTypeStamp when registered for the current writeModule */
-  int gtype;       /* GC (06/12): global runtime type id, assigned at load; stored in array headers */
+  int gtype;       /* GC (06/12): global runtime type id, assigned at load; stored in array headers (-1 = none yet) */
+  char defMod[64]; /* 12/12: module définissant ce type (sérialisé, format v2) — canonicalisation cross-module par "defMod.name" */
+  int rtTag;       /* 12/12: runtime tag du record (0 = non assigné) — partagé entre modules via la canonicalisation */
 };
 
 /* Object classes */

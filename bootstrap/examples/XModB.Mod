@@ -1,0 +1,7 @@
+MODULE XModB;
+IMPORT XModA, Out;
+PROCEDURE Use*(o: XModA.P);
+BEGIN XModA.Show(o); Out.Ln END Use;
+PROCEDURE IsR*(o: XModA.P): BOOLEAN;
+BEGIN RETURN o IS XModA.R END IsR;
+END XModB.

@@ -559,3 +559,22 @@ puis `adv()` sautait encore un caractère — le buffer devenait "1.0E4". Corrig
 côtés (lexer.c branches 'e'/'E', OCS.Mod ReadNumber) par ungetc/UnGet AVANT adv.
 Vérifié : 1.0e-4=0.0001, 1.0e4=10000, 2.5e-1=0.25, 1E3=1000, 1.5E+2=150, 6.02e23, 1e-22,
 et hex préservé (0EFH=239). `examples/RealT.Mod` ajouté à TESTS_LIST. OC byte-identique.
+
+## 12/12/2026 — fix types pointeurs récursifs cross-module : format .obc v2 (defMod)
+
+Bug : `MTObject = POINTER TO MTObjDesc` (record contenant le pointeur) n'était reconnu que
+dans le module qui le définit — ailleurs « argument type mismatch », car les records étaient
+comparés par identité de pointeur (`typeEquals`: `a == b`) et chaque .obc embarque sa propre
+copie des types importés. Fix : canonicalisation des types composites nommés par nom qualifié
+`defMod.nom` au chargement. Le module définissant chaque type (`defMod`) est désormais sérialisé
+dans le .obc → **format version 2** (loader C et VM.Mod acceptent v1 et v2 ; v1 → defMod = nom
+du module). C : map globale `gCanon[4096]` qname→Type* dans module.c (`canonLookup/canonRegister`,
+`replaced[]` pour ne pas re-résoudre les types canoniques), `Type.defMod[64]`, dédup des tags
+runtime records via `Type.rtTag` dans rt.c. VM.Mod : pool qnames `tq[65536]` + `tqOf[gid,k]`
+(**tqN initialisé à 1** : 0 = « pas de qname »), alias des tags records par qname (`tqG/tqK/tqE`).
+OC.Mod : `TypeDesc.defMod`, `WriteType`/`WriteModule` v2, `LoadObc` v1/v2 + canonicalisation —
+émission **byte-identique** au stage-0 vérifiée (cmp). Ordre de sérialisation d'un type :
+`u8 kind, str nom, str defMod, u8 exported` (piège : ne pas lire exported avant defMod —
+bug trouvé par VM.Mod « index out of range in LoadMod »). Exemple `examples/XModA/B/C.Mod`
+(pointeur récursif cross-module + `IS` cross-module) ajouté à TESTS_LIST. Côté C et VM.Mod :
+`42->nil` + `IS OK`.

@@ -82,17 +82,21 @@ Convention : les opérandes suivent l'opcode, **1 octet par cellule** ; `u32` = 
 ### 3.5 Pile
 `OP_DUP` 64, `OP_DROP` 65, `OP_SWAP` 66.
 
-## 4. Le format `.obc` (« OBC7 », version 1)
+## 4. Le format `.obc` (« OBC7 », version 2)
 
 Fichier binaire, lu en mémoire (`loadModuleMem`) ou embarqué dans un exécutable natif
 (`ob2c --embed`). Par module, dans l'ordre (`module.c`) :
 
-1. magic `"OBC7"` + version u32 (1)
+1. magic `"OBC7"` + version u32 (**2** ; le loader accepte aussi 1 — les vieux .obc v1
+   sont lus avec `defMod` = nom du module courant)
 2. nom du module (str), imports (u32 n + n str)
 3. globales : u32 n, puis par globale (nom, type, offset, export) — le segment global est
    alloué au chargement ; les variables tableau globales y sont allouées sur le tas
-4. types : u32 ntypes + sérialisation de chaque type (kind, base, champs, dims, payload… ;
-   `isOpen` = sentinelle `0xFFFFFFFF` pour les open arrays)
+4. types : u32 ntypes + sérialisation de chaque type : `u8 kind, str nom, str defMod, u8 exported`
+   (depuis la v2, `defMod` = **module définissant le type**, utilisé pour canonicaliser les types
+   nommés cross-module par nom qualifié `defMod.nom` — même record = même type = même tag runtime,
+   même `IS`/extension), puis selon le kind : base, champs, dims, payload…
+   (`isOpen` = sentinelle `0xFFFFFFFF` pour les open arrays)
 5. procs : u32 nprocs ; **la proc 0 est toujours le corps du module** (créée en premier). Par proc :
    nom, export, nparams + params, nlocals, hasResult, **clen + code** (octets)
 6. pool de chaînes : u32 n + n str (allouées sur le tas au chargement, `strRefs`)

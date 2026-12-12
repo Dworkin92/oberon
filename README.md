@@ -302,10 +302,12 @@ Détail complet : `bootstrap/src/ob.h` (enum des opcodes) et `obdis.exe` pour le
 ### Format `.obc` (binaire, little-endian)
 
 ```
-"OBC7" | u32 version=1 | str nomModule
+"OBC7" | u32 version=2 | str nomModule
 | u32 nimports, str imports...
 | u32 globalSize | u32 nGlobals, par globale: str nom, u32 offset, u32 typeIdx, u8 exported
-| u32 nTypes, par type: u8 kind, str nom, u8 exported,
+| u32 nTypes, par type: u8 kind, str nom, str defMod, u8 exported,
+    (v2: defMod = module définissant le type, pour la canonicalisation cross-module
+     des types nommés par "defMod.nom" ; le loader accepte aussi la version 1)
     ARRAY: u32 ndim, u32 dims[], u32 elemIdx
     RECORD: u32 payload, u32 baseIdx(-1), u32 nFields, (str nom, u32 typeIdx, u32 offset)...
     POINTER: u32 toIdx

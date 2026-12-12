@@ -112,6 +112,7 @@ TYPE
   TypeDesc = RECORD
     kind: INTEGER;
     name: StrRef;
+    defMod: StrRef;   (* 12/12: module définissant le type (sérialisé, format .obc v2) — canonicalisation cross-module *)
     isStringLit, anyCharArray, anyPointer, isOpen, anyType: BOOLEAN;
     elem: Type;                        (* ARRAY *)
     ndim: INTEGER; dims: ARRAY MAXDIM OF INTEGER; total: INTEGER;
@@ -166,6 +167,8 @@ VAR
   impNames: ARRAY MAXIMP OF StrRef; nimports: INTEGER;
   impCache: ARRAY MAXIMP OF LoadedMod; nImpCache: INTEGER;
   dummyR: StrRef; pa2: Obj; dummyI: INTEGER;
+  obcVer: INTEGER;   (* 12/12: version du .obc en cours de lecture (1 ou 2) *)
+  canonQ: ARRAY 1024 OF StrRef; canonT: ARRAY 1024 OF Type; canonN: INTEGER;  (* 12/12: table "defMod.name" -> Type canonique *)
   scratch: ARRAY 4096 OF CHAR;
   home: ARRAY 600 OF CHAR; ex: ARRAY 600 OF CHAR; pth: ARRAY 2048 OF CHAR;
   types: POINTER TO ARRAY MAXTYPE OF Type; ntypes: INTEGER;
@@ -419,8 +422,10 @@ VAR t: Type;
 BEGIN
   NEW(t);
   NEW(t.name);
+  NEW(t.defMod);
   t.kind := kind;
   t.name^[0] := 0X;
+  t.defMod^[0] := 0X;
   t.isStringLit := FALSE; t.anyCharArray := FALSE; t.anyPointer := FALSE; t.isOpen := FALSE;
   t.anyType := FALSE;
   t.elem := NIL; t.ndim := 0; t.total := 1;
@@ -1364,13 +1369,15 @@ BEGIN
       END;
       Expect(S_END);
       CompleteRecord(t, base, fields, nf);
-      CopyStr(n, t.name)
+      CopyStr(n, t.name);
+      NEW(t.defMod); CopyStr(modName, t.defMod^)   (* 12/12 *)
     ELSE
       savedAllow := allowOpenArray;
       allowOpenArray := TRUE;  (* ext: TYPE A = ARRAY OF T (open array) allowed in type declarations *)
       t := ParseType();
       allowOpenArray := savedAllow;
       CopyStr(n, t.name);
+      NEW(t.defMod); CopyStr(modName, t.defMod^);  (* 12/12 *)
       o := NewObj(n, CL_TYPE);
       o.typ := t;
       IF exported THEN o.exported := 1 END;
@@ -2823,6 +2830,43 @@ BEGIN
   RETURN r
 END RStr;
 
+(* 12/12: canonicalisation des types nommés par "defMod.name" (même type = même pointeur
+   Type, donc typeEquals nominal marche cross-module) *)
+PROCEDURE EqStrR(a, b: StrRef): BOOLEAN;
+VAR i: INTEGER;
+BEGIN
+  i := 0;
+  WHILE (a^[i] = b^[i]) & (a^[i] # 0X) DO INC(i) END;
+  RETURN a^[i] = b^[i]
+END EqStrR;
+
+PROCEDURE CanonKey(defMod, name: StrRef): StrRef;
+VAR r: StrRef; i, j: INTEGER;
+BEGIN
+  NEW(r);
+  i := 0; WHILE defMod^[i] # 0X DO r^[i] := defMod^[i]; INC(i) END;
+  r^[i] := CHR(46); INC(i);
+  j := 0; WHILE name^[j] # 0X DO r^[i] := name^[j]; INC(i); INC(j) END;
+  r^[i] := 0X;
+  RETURN r
+END CanonKey;
+
+PROCEDURE CanonLookup(q: StrRef): Type;
+VAR i: INTEGER;
+BEGIN
+  i := 0;
+  WHILE i < canonN DO
+    IF EqStrR(canonQ[i], q) THEN RETURN canonT[i] END;
+    INC(i)
+  END;
+  RETURN NIL
+END CanonLookup;
+
+PROCEDURE CanonRegister(q: StrRef; t: Type);
+BEGIN
+  IF canonN < 1024 THEN canonQ[canonN] := q; canonT[canonN] := t; INC(canonN) END
+END CanonRegister;
+
 PROCEDURE ResolveIdx(raw: LONGINT; lm: LoadedMod): Type;
 BEGIN
   IF raw = -1 THEN RETURN NIL END;
@@ -2839,12 +2883,14 @@ VAR f: Files.File; lm: LoadedMod; magic: ARRAY 4 OF CHAR;
     gObjs: ARRAY 256 OF Obj; gRaw: ARRAY 256 OF INTEGER;
     pObjs: ARRAY 256 OF Obj; pResultRaw: ARRAY 256 OF INTEGER;
     cObjs: ARRAY 256 OF Obj; cRaw: ARRAY 256 OF INTEGER;
+    replaced: ARRAY MAXTYPE OF BOOLEAN; qk: StrRef; ct: Type;  (* 12/12 *)
 BEGIN
   f := Files.Open(path);
   IF f = NIL THEN ErrN("cannot open", path) END;
   Files.Read(f, magic, 4);
   IF ~NameEqS(magic, "OBC7") THEN ErrN("bad .obc magic", path) END;
-  IF RU32(f) # 1 THEN ErrN("bad .obc version", path) END;
+  obcVer := SYSTEM.L2I(RU32(f));
+  IF (obcVer # 1) & (obcVer # 2) THEN ErrN("bad .obc version", path) END;  (* 12/12: v2 = defMod par type *)
   NEW(lm); NEW(lm.name); dummyR := RStr(f); CopyStr(dummyR^, lm.name^);
   NEW(lm.types);
   lm.ntypes := 0; lm.members := NIL; lm.modId := 0;
@@ -2865,6 +2911,7 @@ BEGIN
   nt := SYSTEM.L2I(RU32(f));
   IF nt > MAXTYPE THEN Err("too many types in import") END;
   lm.ntypes := nt;
+  i := 0; WHILE i < nt DO replaced[i] := FALSE; INC(i) END;  (* 12/12 *)
   i := 0;
   WHILE i < nt DO
     k := R8(f);
@@ -2880,6 +2927,11 @@ BEGIN
     ELSE t := NewType(k)
     END;
     NEW(t.name); dummyR := RStr(f); CopyStr(dummyR^, t.name^);
+    (* 12/12: defMod (v2) ; v1 -> nom du module courant *)
+    NEW(t.defMod);
+    IF obcVer = 2 THEN dummyR := RStr(f); CopyStr(dummyR^, t.defMod^)
+    ELSE CopyStr(lm.name^, t.defMod^)
+    END;
     dummyI := R8(f);  (* 09/12: exported des types importes ignore (cf. C) *)
     lm.types[i] := t;
     CASE k OF
@@ -2925,24 +2977,37 @@ BEGIN
         t.raw := SYSTEM.L2I(RU32(f)) (* result raw, -1 = none *)
     ELSE
     END;
+    (* 12/12: canonicalisation par "defMod.name" (types composites nommés) *)
+    IF (t.name^[0] # 0X) & ((k = TK_ARRAY) OR (k = TK_RECORD) OR (k = TK_POINTER) OR (k = TK_PROC)) THEN
+      qk := CanonKey(t.defMod, t.name);
+      ct := CanonLookup(qk);
+      IF (ct # NIL) & (ct.kind = k) THEN
+        lm.types[i] := ct;   (* même pointeur que le module d'origine *)
+        replaced[i] := TRUE
+      ELSE
+        CanonRegister(qk, t)
+      END
+    END;
     INC(i)
   END;
   (* resolve cross refs *)
   i := 0;
   WHILE i < nt DO
     t := lm.types[i];
-    CASE t.kind OF
-      TK_ARRAY: t.elem := ResolveIdx(t.raw, lm)
-    | TK_POINTER: t.to := ResolveIdx(t.raw, lm)
-    | TK_RECORD:
-        t.base := ResolveIdx(t.raw, lm);
-        fl := t.fields;
-        WHILE fl # NIL DO fl.typ := ResolveIdx(fl.raw, lm); fl := fl.next END
-    | TK_PROC:
-        pa := t.params;
-        WHILE pa # NIL DO pa.typ := ResolveIdx(pa.offset, lm); pa := pa.nextParam END;
-        t.result := ResolveIdx(t.raw, lm)
-    ELSE
+    IF ~replaced[i] THEN   (* 12/12: type canonique déjà résolu — ne PAS re-résoudre *)
+      CASE t.kind OF
+        TK_ARRAY: t.elem := ResolveIdx(t.raw, lm)
+      | TK_POINTER: t.to := ResolveIdx(t.raw, lm)
+      | TK_RECORD:
+          t.base := ResolveIdx(t.raw, lm);
+          fl := t.fields;
+          WHILE fl # NIL DO fl.typ := ResolveIdx(fl.raw, lm); fl := fl.next END
+      | TK_PROC:
+          pa := t.params;
+          WHILE pa # NIL DO pa.typ := ResolveIdx(pa.offset, lm); pa := pa.nextParam END;
+          t.result := ResolveIdx(t.raw, lm)
+      ELSE
+      END
     END;
     INC(i)
   END;
@@ -3208,6 +3273,7 @@ VAR fl: Field; pa: Obj; i: INTEGER;
 BEGIN
   W8(t.kind);
   WStrR(t.name);
+  IF t.defMod = NIL THEN WStr("") ELSE WStrR(t.defMod) END;  (* 12/12: format v2 — defMod *)
   IF t.exported THEN W8(1) ELSE W8(0) END;
   CASE t.kind OF
     TK_ARRAY:
@@ -3260,7 +3326,7 @@ BEGIN
     INC(i)
   END;
   Files.Write(outF, "OBC7", 4);
-  W32(1);
+  W32(2);  (* 12/12: version 2 — defMod sérialisé par type ; le loader accepte v1 et v2 *)
   WStr(modName);
   W32(nimports);
   i := 0;
@@ -3435,7 +3501,9 @@ END OpLen;
 PROCEDURE SkipType(f: Files.File);
 VAR k, nd, nf, np, j: INTEGER;
 BEGIN
-  k := R8(f); dummyR := RStr(f); R8(f); (* kind, name, exported *)
+  k := R8(f); dummyR := RStr(f); (* kind, name *)
+  IF obcVer = 2 THEN dummyR := RStr(f) END; (* 12/12: defMod (v2), avant exported *)
+  R8(f); (* exported *)
   IF k = TK_ARRAY THEN
     nd := SYSTEM.L2I(RU32(f));
     IF nd >= 0 THEN j := 0; WHILE j < nd DO RU32(f); INC(j) END END;
@@ -3472,7 +3540,7 @@ BEGIN
   IF f = NIL THEN ErrN("cannot open", path) END;
   Files.Read(f, magic, 4);
   IF ~NameEqS(magic, "OBC7") THEN ErrN("bad .obc magic", path) END;
-  RU32(f); (* version *)
+  obcVer := SYSTEM.L2I(RU32(f)); (* 12/12: version (SkipType en a besoin pour defMod) *)
   dummyR := RStr(f); (* module name *)
   ni := SYSTEM.L2I(RU32(f));
   IF ni > CMAXIMP THEN Err("too many imports") END;
@@ -3801,7 +3869,7 @@ BEGIN
   f := Files.Open(cPaths[g]^);
   IF f = NIL THEN ErrN("cannot open", cPaths[g]^) END;
   Files.Read(f, magic, 4);
-  RU32(f); (* version *)
+  obcVer := SYSTEM.L2I(RU32(f)); (* 12/12: version (SkipType en a besoin pour defMod) *)
   dummyR := RStr(f); (* name *)
   ni := SYSTEM.L2I(RU32(f)); i := 0;
   WHILE i < ni DO dummyR := RStr(f); INC(i) END;

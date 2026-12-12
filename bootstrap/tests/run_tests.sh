@@ -11,7 +11,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=.exe;; *) EXE=;; esac
 WINROOT=$(echo "$PROOT" | sed 's|^/\([a-zA-Z]\)/|\U\1:/|')
 # OBERON_PATH separator: ";" on Windows, ":" on POSIX
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) SEP=";";; *) SEP=":";; esac
-OPATH="$WINROOT/examples${SEP}$WINROOT/../selfhost${SEP}$WINROOT/../lib"
+OPATH="$WINROOT/bootstrap/examples${SEP}$WINROOT/selfhost${SEP}$WINROOT/lib"
 export OBERON_HOME="$WINROOT/build"   # exercise the OBERON_HOME/lib search path
 # liboberon.dll lives in build/lib: put it on PATH so every native exe finds it at runtime
 export PATH="$PROOT/build/lib:$PATH"
@@ -243,7 +243,7 @@ run_vmetest() {
 }
 
 # optional filter: TESTS="Hello Queens" ./tests/run_tests.sh  (main loop only)
-TESTS_LIST=${TESTS:-"Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN HeapGrow ProcRun NetDemo ListDemo MapDemo SetDemo DeepRec RealT"}
+TESTS_LIST=${TESTS:-"Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN HeapGrow ProcRun NetDemo ListDemo MapDemo SetDemo DeepRec RealT XModC"}
 for m in $TESTS_LIST; do
   run_test "$m" ""
   run_ctest "$m" ""
@@ -265,7 +265,8 @@ run_test LexDump '' examples/Hello.Mod; run_ctest LexDump '' examples/Hello.Mod;
 # OC phase: OC.Mod (compilateur écrit en Oberon) doit émettre un .obc identique au stage-0
 for m in examples/*.Mod; do
   n=$(basename "$m" .Mod)
-  if [ -f "examples/$n.obc" ]; then run_octest "$n"; run_ocntest "$n"; fi
+  # recompile stage-0 first: examples/$n.obc may be stale (older .obc format version)
+  $BIN/obc$EXE "examples/$n.Mod" > /dev/null 2>&1 && run_octest "$n" && run_ocntest "$n"
 done
 
 # GC phase (06/12): C stratum only — precise mark-sweep (SYSTEM.GC, auto at alloc).

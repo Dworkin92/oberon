@@ -766,12 +766,14 @@ static void parseTypeDecl(void) {
       expect(S_END);
       completeRecord(t, base, fields, nf);
       strcpy(t->name, n);
+      strcpy(t->defMod, curMod->name);   /* 12/12: module définissant le type (canonicalisation cross-module) */
     } else {
       int savedAllow = allowOpenArray;
       allowOpenArray = 1; /* ext: TYPE A = ARRAY OF T (open array) allowed in type declarations */
       t = parseType();
       allowOpenArray = savedAllow;
       strcpy(t->name, n);
+      strcpy(t->defMod, curMod->name);   /* 12/12 */
       Obj *o = newObj(n, CL_TYPE);
       o->type = t;
       o->exported = exported;

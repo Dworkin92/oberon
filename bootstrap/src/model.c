@@ -35,6 +35,7 @@ void initBasicTypes(void) {
 Type *newType(int kind) {
   Type *t = calloc(1, sizeof(Type));
   t->kind = kind;
+  t->gtype = -1;  /* 12/12: assigned once at load (canonical types shared across modules) */
   return t;
 }
 
