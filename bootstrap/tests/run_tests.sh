@@ -243,7 +243,7 @@ run_vmetest() {
 }
 
 # optional filter: TESTS="Hello Queens" ./tests/run_tests.sh  (main loop only)
-TESTS_LIST=${TESTS:-"Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN HeapGrow ProcRun NetDemo ListDemo MapDemo SetDemo DeepRec RealT XModC"}
+TESTS_LIST=${TESTS:-"Hello Factorial Arrays Records Sets Control CaseLabels OpenArr UseMath StringsDemo Nested Primes Sem Queens Longint FilesDemo DynArr RealConv WithDemo ProcVar Closure RecVar WhileElsif TypeCase CapDemo SqlDemo Fwd BytePack MinMax SysAdr NewN HeapGrow ProcRun NetDemo ListDemo MapDemo SetDemo DeepRec RealT XModC XAlC"}
 for m in $TESTS_LIST; do
   run_test "$m" ""
   run_ctest "$m" ""

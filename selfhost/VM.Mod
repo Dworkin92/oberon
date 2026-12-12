@@ -951,7 +951,7 @@ BEGIN
 END StrEqAt;
 
 PROCEDURE LoadMod(VAR nm: ARRAY 256 OF CHAR; VAR d: ARRAY 256 OF CHAR): INTEGER;
-VAR gid, i, j, k, n, nt, np, ns, nc, b, npar, nloc, clen, pstart, pid: INTEGER; v: LONGINT; found: BOOLEAN;
+VAR gid, i, j, k, n, nt, np, ns, nc, b, npar, nloc, clen, pstart, pid: INTEGER; v: LONGINT; found, dot: BOOLEAN;
 BEGIN
   gid := FindMod(nm);
   IF gid >= 0 THEN RETURN gid END;
@@ -1034,9 +1034,16 @@ BEGIN
     IF (tname[0] # 0X) & ((j = TK_ARRAY) OR (j = TK_RECORD) OR (j = TK_POINTER) OR (j = TK_PROC)) THEN
       IF tqN + 160 < 65536 THEN
         tqOf[gid, k] := tqN;
-        i := 0; WHILE (i < 63) & (tname2[i] # 0X) DO tq[tqN] := tname2[i]; INC(tqN); INC(i) END;
-        tq[tqN] := CHR(46); INC(tqN);
-        i := 0; WHILE (i < 95) & (tname[i] # 0X) DO tq[tqN] := tname[i]; INC(tqN); INC(i) END;
+        (* 12/12: defMod contenant '.' = clé canonique explicite (alias "TYPE n = M.T") : copié tel quel *)
+        dot := FALSE; i := 0;
+        WHILE (i < 63) & (tname2[i] # 0X) DO
+          IF tname2[i] = CHR(46) THEN dot := TRUE END;
+          tq[tqN] := tname2[i]; INC(tqN); INC(i)
+        END;
+        IF ~dot THEN
+          tq[tqN] := CHR(46); INC(tqN);
+          i := 0; WHILE (i < 95) & (tname[i] # 0X) DO tq[tqN] := tname[i]; INC(tqN); INC(i) END
+        END;
         tq[tqN] := 0X; INC(tqN)
       END
     END

@@ -44,7 +44,8 @@ struct Type {
   Type *result;         /* NULL for non-function procedure types */
   int visited;     /* internal: stamp == gTypeStamp when registered for the current writeModule */
   int gtype;       /* GC (06/12): global runtime type id, assigned at load; stored in array headers (-1 = none yet) */
-  char defMod[64]; /* 12/12: module définissant ce type (sérialisé, format v2) — canonicalisation cross-module par "defMod.name" */
+  char defMod[160]; /* 12/12: module définissant ce type (sérialisé, format v2) — canonicalisation cross-module par "defMod.name".
+                       12/12: alias "TYPE n = M.T" -> defMod contient un '.' et EST la clé canonique "M.T" (override) */
   int rtTag;       /* 12/12: runtime tag du record (0 = non assigné) — partagé entre modules via la canonicalisation */
 };
 
@@ -132,6 +133,7 @@ int typeInlineCells(Type *t);        /* inline storage size (record fields): arr
 int typeElemCells(Type *e);          /* cells per array element (record payload, else 1) */
 int typeEquals(Type *a, Type *b);
 int typeAssignable(Type *dst, Type *src); /* src value assignable to dst var */
+void typeKey(Type *t, char *buf, int n); /* clé canonique: defMod avec '.' = clé telle quelle, sinon "defMod.name" */
 Field *findField(Type *rec, const char *name);
 int recordPayload(Type *rec);
 

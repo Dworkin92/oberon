@@ -578,3 +578,24 @@ OC.Mod : `TypeDesc.defMod`, `WriteType`/`WriteModule` v2, `LoadObc` v1/v2 + cano
 bug trouvé par VM.Mod « index out of range in LoadMod »). Exemple `examples/XModA/B/C.Mod`
 (pointeur récursif cross-module + `IS` cross-module) ajouté à TESTS_LIST. Côté C et VM.Mod :
 `42->nil` + `IS OK`.
+
+## 12/12/2026 (soir) — bug 3 : alias de types non transparents cross-module ("TYPE T = M.T")
+
+Deux causes :
+1. `parseTypeDecl` (parser.c / OC.Mod) faisait `strcpy(t->name, n); strcpy(t->defMod, curMod)`
+   sur le **pointeur Type rendu par parseQualType** — l'alias renommait et re-définissait le type
+   importé EN PLACE (corruption de M.P lui-même dans le module en cours de compilation).
+2. Après canonicalisation v2, l'entrée alias remplacée par le Type canonique faisait perdre le
+   nom d'origine : la liste des membres du module importé utilisait `t->name` de la cible
+   ("P" au lieu de "T") -> `B.T` introuvable quand M et B sont importés ensemble.
+
+Fix (pas de bump de version, le format reste v2) : convention « defMod contenant un '.' = clé
+canonique explicite ». Un alias `TYPE n = [Mod.]T` crée une **copie superficielle** du Type cible
+avec `defMod = clé canonique de la cible` (ex. "M.P") et `name = n`. `typeKey`/`CanonKey` :
+defMod avec '.' -> clé telle quelle, sinon "defMod.name". `typeEquals`/`TypeEquals` TK_RECORD :
+égalité par clé canonique quand les deux types sont nommés (les records restent nominaux ;
+les pointeurs restent structurels via `to`). La liste des membres d'un module importé mémorise
+les noms d'origine lus dans le .obc (`tnames[]` C / `tNames[]` OC.Mod) — un alias canonicalisé
+garde son nom d'export. VM.Mod : règle du point dans le qname `tq[]` (alias de tags inchangé).
+Vérifié : alias pointeur + alias record cross-module, assignation, `IS` — C, OC (byte-identique),
+VM.Mod invité et natifs. Nouvel exemple `examples/XAlM/XAlB/XAlC.Mod` dans TESTS_LIST.

@@ -474,8 +474,10 @@ BEGIN
   RETURN 1
 END TypeInlineCells;
 
+PROCEDURE EqStrR(a, b: StrRef): BOOLEAN; FORWARD;  (* 12/12: utilisé par TypeEquals (alias de records) *)
+PROCEDURE CanonKey(defMod, name: StrRef): StrRef; FORWARD;  (* 12/12 *)
 PROCEDURE TypeEquals(a, b: Type): BOOLEAN;
-VAR i: INTEGER; pa, pb: Obj; r: Type;
+VAR i: INTEGER; pa, pb: Obj; r: Type; ka, kb: StrRef;
 BEGIN
   IF a = b THEN RETURN TRUE END;
   IF (a = NIL) OR (b = NIL) THEN RETURN FALSE END;
@@ -504,7 +506,12 @@ BEGIN
       IF (a.result # NIL) & ~TypeEquals(a.result, b.result) THEN RETURN FALSE END;
       RETURN TRUE
   | TK_RECORD:
-      RETURN a = b (* nominal *)
+      (* nominal: égalité par clé canonique (transparente aux alias "TYPE n = M.T" cross-module) *)
+      IF (a.name^[0] # 0X) & (b.name^[0] # 0X) THEN
+        ka := CanonKey(a.defMod, a.name); kb := CanonKey(b.defMod, b.name);
+        RETURN EqStrR(ka, kb)
+      END;
+      RETURN a = b
   ELSE
       RETURN TRUE (* basic singletons *)
   END
@@ -1328,9 +1335,9 @@ BEGIN
 END ParseConstDecl;
 
 PROCEDURE ParseTypeDecl();
-VAR n: ARRAY 64 OF CHAR; exported: BOOLEAN; existing, o: Obj; t, base, ft: Type;
+VAR n: ARRAY 64 OF CHAR; exported: BOOLEAN; existing, o: Obj; t, base, ft, target: Type;
     fnames: ARRAY 16 OF StrRef; fields, fl, tail: Field; nf, nn, i: INTEGER;
-    idx: INTEGER; savedAllow: BOOLEAN;
+    idx: INTEGER; savedAllow: BOOLEAN; ka: StrRef;
 BEGIN
   WHILE OCS.sym = S_IDENT DO
     CopyStr(OCS.name, n); OCS.Next;
@@ -1371,6 +1378,18 @@ BEGIN
       CompleteRecord(t, base, fields, nf);
       CopyStr(n, t.name);
       NEW(t.defMod); CopyStr(modName, t.defMod^)   (* 12/12 *)
+    ELSIF OCS.sym = S_IDENT THEN
+      (* 12/12: alias "TYPE n = [Mod.]T" — copie superficielle de la cible SANS la renommer ;
+         defMod reçoit la clé canonique de la cible (contient '.') -> alias transparent cross-module *)
+      target := ParseQualType();
+      NEW(t); t^ := target^;               (* copie superficielle (champs/pointeurs partagés) *)
+      NEW(t.name); CopyStr(n, t.name^);
+      ka := CanonKey(target.defMod, target.name);
+      NEW(t.defMod); CopyStr(ka, t.defMod^);
+      o := NewObj(n, CL_TYPE);
+      o.typ := t;
+      IF exported THEN o.exported := 1 END;
+      InsertObj(o)
     ELSE
       savedAllow := allowOpenArray;
       allowOpenArray := TRUE;  (* ext: TYPE A = ARRAY OF T (open array) allowed in type declarations *)
@@ -2841,10 +2860,16 @@ BEGIN
 END EqStrR;
 
 PROCEDURE CanonKey(defMod, name: StrRef): StrRef;
-VAR r: StrRef; i, j: INTEGER;
+VAR r: StrRef; i, j: INTEGER; dot: BOOLEAN;
 BEGIN
   NEW(r);
-  i := 0; WHILE defMod^[i] # 0X DO r^[i] := defMod^[i]; INC(i) END;
+  (* 12/12: defMod contenant un '.' = clé canonique explicite (alias "TYPE n = M.T") *)
+  dot := FALSE; i := 0;
+  WHILE defMod^[i] # 0X DO
+    IF defMod^[i] = CHR(46) THEN dot := TRUE END;
+    r^[i] := defMod^[i]; INC(i)
+  END;
+  IF dot THEN r^[i] := 0X; RETURN r END;
   r^[i] := CHR(46); INC(i);
   j := 0; WHILE name^[j] # 0X DO r^[i] := name^[j]; INC(i); INC(j) END;
   r^[i] := 0X;
@@ -2884,6 +2909,7 @@ VAR f: Files.File; lm: LoadedMod; magic: ARRAY 4 OF CHAR;
     pObjs: ARRAY 256 OF Obj; pResultRaw: ARRAY 256 OF INTEGER;
     cObjs: ARRAY 256 OF Obj; cRaw: ARRAY 256 OF INTEGER;
     replaced: ARRAY MAXTYPE OF BOOLEAN; qk: StrRef; ct: Type;  (* 12/12 *)
+    tNames: ARRAY MAXTYPE OF StrRef;  (* 12/12: nom d'origine de chaque type lu (alias canonicalisé -> nom de la cible sinon) *)
 BEGIN
   f := Files.Open(path);
   IF f = NIL THEN ErrN("cannot open", path) END;
@@ -2927,6 +2953,7 @@ BEGIN
     ELSE t := NewType(k)
     END;
     NEW(t.name); dummyR := RStr(f); CopyStr(dummyR^, t.name^);
+    NEW(tNames[i]); CopyStr(dummyR^, tNames[i]^);  (* 12/12: nom d'origine (avant canonicalisation) *)
     (* 12/12: defMod (v2) ; v1 -> nom du module courant *)
     NEW(t.defMod);
     IF obcVer = 2 THEN dummyR := RStr(f); CopyStr(dummyR^, t.defMod^)
@@ -3086,8 +3113,8 @@ BEGIN
   WHILE i < nt DO
     t := lm.types[i];
     IF (t.kind # TK_INT) & (t.kind # TK_REAL) & (t.kind # TK_BOOL) & (t.kind # TK_CHAR) &
-       (t.kind # TK_SET) & (t.kind # TK_NIL) & (t.kind # TK_UNDEF) & (t.name^[0] # 0X) THEN
-      o := NewObj(t.name^, CL_TYPE);
+       (t.kind # TK_SET) & (t.kind # TK_NIL) & (t.kind # TK_UNDEF) & (tNames[i]^[0] # 0X) THEN
+      o := NewObj(tNames[i]^, CL_TYPE);  (* 12/12: nom d'origine, pas t.name (alias canonicalisé) *)
       o.typ := t;
       AppendMember(mhead, mtail, o)
     END;

@@ -1,0 +1,7 @@
+MODULE XAlM;
+TYPE R = RECORD v: INTEGER END;
+     P = POINTER TO R;
+PROCEDURE NewP*(v: INTEGER): P;
+VAR p: P;
+BEGIN NEW(p); p.v := v; RETURN p END NewP;
+END XAlM.

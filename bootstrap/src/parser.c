@@ -767,6 +767,26 @@ static void parseTypeDecl(void) {
       completeRecord(t, base, fields, nf);
       strcpy(t->name, n);
       strcpy(t->defMod, curMod->name);   /* 12/12: module définissant le type (canonicalisation cross-module) */
+    } else if (sym == S_IDENT) {
+      /* 12/12: alias "TYPE n = [Mod.]T" — copie superficielle de la cible SANS la renommer ;
+         defMod reçoit la clé canonique de la cible (contient '.') -> alias transparent cross-module */
+      char n1[64]; readIdent(n1);
+      Obj *o = lookup(n1);
+      if (o && o->cls == CL_MODULE) {
+        expect(S_DOT);
+        char n2[64]; readIdent(n2);
+        o = lookupIn(o->members, n2);
+      }
+      if (!o || o->cls != CL_TYPE) obError(line, "'%s' is not a type", n1);
+      Type *target = o->type;
+      t = calloc(1, sizeof(Type));
+      *t = *target;   /* shallow copy: kind, to/elem/base/fields, payload partagés */
+      typeKey(target, t->defMod, sizeof t->defMod);
+      strcpy(t->name, n);
+      Obj *oa = newObj(n, CL_TYPE);
+      oa->type = t;
+      oa->exported = exported;
+      insertObj(oa);
     } else {
       int savedAllow = allowOpenArray;
       allowOpenArray = 1; /* ext: TYPE A = ARRAY OF T (open array) allowed in type declarations */

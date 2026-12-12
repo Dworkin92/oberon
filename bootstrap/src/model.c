@@ -62,6 +62,16 @@ int typeElemCells(Type *e) {
 
 static int procTypeEquals(Type *a, Type *b);
 
+/* 12/12: clé canonique d'un type nommé — defMod contenant un '.' est un override explicite
+   (alias "TYPE n = M.T" : defMod = "M.T"), sinon la clé est "defMod.name" */
+void typeKey(Type *t, char *buf, int n) {
+  if (strchr(t->defMod, '.')) {
+    strncpy(buf, t->defMod, n - 1); buf[n - 1] = 0;
+  } else {
+    snprintf(buf, n, "%s.%s", t->defMod, t->name);
+  }
+}
+
 int typeEquals(Type *a, Type *b) {
   if (a == b) return 1;
   if (!a || !b) return 0;
@@ -75,7 +85,13 @@ int typeEquals(Type *a, Type *b) {
     case TK_PROC:
       return procTypeEquals(a, b);
     case TK_RECORD:
-      return a == b; /* nominal for records */
+      /* nominal: égalité par clé canonique "defMod.name" (transparent aux alias cross-module) */
+      if (a->name[0] && b->name[0]) {
+        char ka[160], kb[160];
+        typeKey(a, ka, sizeof ka); typeKey(b, kb, sizeof kb);
+        return strcmp(ka, kb) == 0;
+      }
+      return a == b; /* records anonymes: identité */
     default:
       return 1; /* basic types are singletons */
   }

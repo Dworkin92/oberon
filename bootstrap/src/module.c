@@ -417,9 +417,11 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
   lm->ntypes = nt;
   lm->types = calloc(nt ? nt : 1, sizeof(Type *));
   char *replaced = calloc(nt ? nt : 1, 1);   /* 12/12: entrées remplacées par un type canonique (déjà résolu) */
+  char (*tnames)[64] = calloc(nt ? nt : 1, sizeof *tnames); /* 12/12: nom d'origine lu dans le .obc (l'alias peut être remplacé par le Type canonique, dont le name est celui de la cible) */
   for (int i = 0; i < nt; i++) {
     int k = rU8(&r);
     char *tn = rStr(&r);
+    strncpy(tnames[i], tn, 63);
     char *dm = (ver == 2) ? rStr(&r) : NULL;   /* 12/12: defMod (v2) ; v1 -> nom du module courant */
     rU8(&r); /* exported flag */
     Type *t;
@@ -434,8 +436,8 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
       case TK_BYTE: t = typeByte; break;
       default: t = newType(k); break;
     }
-    strncpy(t->name, tn, 63);
-    strncpy(t->defMod, dm ? dm : lm->name, 63);
+    strncpy(t->name, tn, 63); t->name[63] = 0;
+    strncpy(t->defMod, dm ? dm : lm->name, (int)sizeof(t->defMod) - 1); t->defMod[sizeof(t->defMod) - 1] = 0;
     if (dm) free(dm);
     lm->types[i] = t;
     switch (k) {
@@ -487,10 +489,10 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
       }
       default: break;
     }
-    /* 12/12: canonicalisation par nom qualifié defMod.name (types composites nommés seulement) */
+    /* 12/12: canonicalisation par clé canonique (defMod.name ; defMod avec '.' = alias, clé directe) */
     if (tn[0] && (k == TK_ARRAY || k == TK_RECORD || k == TK_POINTER || k == TK_PROC)) {
       char q[160];
-      snprintf(q, sizeof q, "%s.%s", t->defMod, tn);
+      typeKey(t, q, sizeof q);
       Type *canon = canonLookup(q);
       if (canon && canon->kind == k) {
         lm->types[i] = canon;   /* même pointeur que le module d'origine -> typeEquals OK cross-module */
@@ -603,8 +605,8 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
     if (t->kind == TK_INT || t->kind == TK_REAL || t->kind == TK_BOOL ||
         t->kind == TK_CHAR || t->kind == TK_SET || t->kind == TK_NIL ||
         t->kind == TK_UNDEF) continue;
-    if (!t->name[0]) continue;
-    Obj *o = newObj(t->name, CL_TYPE);
+    if (!tnames[i][0]) continue;   /* 12/12: nom d'origine (tnames), pas t->name — un alias canonicalisé pointerait sinon vers le nom de la cible */
+    Obj *o = newObj(tnames[i], CL_TYPE);
     o->type = t;
     *tail = o; tail = &o->next;
   }
@@ -623,6 +625,7 @@ LoadedModule *loadModuleMem(const unsigned char *data, size_t len) {
     cp->cval = o->cval;
     *tail = cp; tail = &cp->next;
   }
+  free(tnames);   /* 12/12 */
   return lm;
 }
 

@@ -1,0 +1,5 @@
+MODULE XAlB;
+IMPORT XAlM;
+TYPE T* = XAlM.P;
+     R2* = XAlM.R;
+END XAlB.
