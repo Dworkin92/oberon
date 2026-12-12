@@ -127,7 +127,7 @@
   - vérifié : les **31 exemples** compilés par OC.Mod produisent un .obc **octet-identique** au stage-0 C (`/tmp/octest.sh` : 32/32) ; les .obc produits par OC tournent correctement sur les 4 moteurs.
   - **point fixe d'auto-compilation** : `obvm OC.obc OC.Mod -o selfhost/OC2.obc` (OC2 dans selfhost/ pour que `D/../../selfhost` trouve OCS.obc) puis OC2→OC3.obc ; `cmp OC.obc OC3.obc` **identique** ; OC2 recompile Primes à l'identique.
   - `tests/run_tests.sh` : phase **PASS-OC** (cmp .obc OC vs stage-0) pour chaque exemple → **151/151** (31 ex × 4 moteurs + 31 PASS-OC).
-  - chausses-trappes OC.Mod documentés dans REPRISE.md (pas de champ tableau inline de record en param open array, `&` non court-circuitant, INC/DEC = INTEGER+const, labels CASE = consts locales, OCS.Open lit déjà le 1er token, HALT = ident pas mot-clé).
+  - chausses-trappes OC.Mod documentés dans REPRISE.md (pas de champ tableau inline de record en param open array, `&` non court-circuitant, INC/DEC = INTEGER, pas expr (12/12 corrigé) = consts locales, OCS.Open lit déjà le 1er token, HALT = ident pas mot-clé).
   - `examples/Fwd.Mod` ajouté (FORWARD, 31e exemple, expected auto-enregistré).
   - bugs corrigés dans la foulée : `OCS.ParseReal` arrondi correctement (mantisse exacte + une seule échelle 10^k, colle à strtod) ; lexer C : `S_FORWARD`=65 append-only, `Obj.forward`, parser FORWARD (reset nparams/nlocals/code à la déclaration réelle).
 - **28/11 (soir tard) — `ob2c --embed` : exécutables natifs 100 % autonomes** :
@@ -151,7 +151,7 @@
   - sweep `tests/oc_c_sweep.sh` : **31/31 PASS-OCC** (OC -c → gcc → run == attendu, tous exemples dont imports/closures/SQLite).
   - **POINT FIXE C** : `obvm OC.obc OC.Mod -c -o OC.c` (4,4 Mo, 119 procs) → gcc → `oc2.exe` (compilateur natif 100 % Oberon) → `oc2.exe OC.obc OC.Mod -c -o OC.c` → `cmp` **identique** ; oc2 recompile Primes byte-identique au stage-0.
   - `run_tests.sh` : nouvelle phase **PASS-OCC** par exemple.
-  - bugs lexer corrigés (ne pas régresser) : l'échappement `""` dans les chaînes avait un double `adv()` qui sautait un caractère — aucun code existant ne l'utilisait, révélé par les chaînes C émises : fix dans `lexer.c` (1 adv) et `OCS.Mod` (1 Adv). Chausses-trappes OC.Mod : `NEW` sur champ de record indexé ne pose pas la valeur (utiliser une variable temporaire) ; `LEN` sur champ tableau d'un param VAR record voit nil (utiliser un tableau global de StrRef, `cPaths`) ; `INC(j,k)` interdit (constante seulement) ; `i` d'index doit être INTEGER (pas LONGINT) ; chaînes = guillemets `"` avec `""` comme échappement (pas de `\n`, pas de `'` comme délimiteur).
+  - bugs lexer corrigés (ne pas régresser) : l'échappement `""` dans les chaînes avait un double `adv()` qui sautait un caractère — aucun code existant ne l'utilisait, révélé par les chaînes C émises : fix dans `lexer.c` (1 adv) et `OCS.Mod` (1 Adv). Chausses-trappes OC.Mod : `NEW` sur champ de record indexé ne pose pas la valeur (utiliser une variable temporaire) ; `LEN` sur champ tableau d'un param VAR record voit nil (utiliser un tableau global de StrRef, `cPaths`) ; `INC(j,k)` corrigé 12/12 (n = expression quelconque, cf. rapport §10.2) ; `i` d'index doit être INTEGER (pas LONGINT) ; chaînes = guillemets `"` avec `""` comme échappement (pas de `\n`, pas de `'` comme délimiteur).
 - **29/11 (soir) — conformité report : BYTE, PACK, UNPK implémentés** :
   - `BYTE` (type prédeclared 0..255, compatible INTEGER dans les deux sens, §6.1 du report) : nouveau `TK_BYTE` (append-only), `typeByte`, règles dans `typeAssignable`, normalisation BYTE→INTEGER dans les expressions, et **contrôle de domaine 0..255** à l'assignation/param/RETURN via builtin `B_BYTECHK`=92 (1 param, 1 résultat, la valeur reste sur la pile). Trap vérifié : `b := 300` → runtime error.
   - `PACK(VAR x: REAL; n: INTEGER)` / `UNPK(VAR x: REAL; VAR n: INTEGER)` (§10.2) : builtins `B_PACK`=93 / `B_UNPK`=94. C : `ldexp`/`frexp` (UNPK : x = m*2^e → x:=2m, n:=e-1, donc 48 → 1.5 x 2^5 ✓). VM.Mod : version arithmétique (boucles ×2/÷2, exacte en double) — le bit-surgery sur LONGINT signé était piégeux.
@@ -624,3 +624,14 @@ expression, si `.`/`^`/`[` suit, on enchaîne dessus — record en retour = adre
 la pile (st=1, hdr=0), pointeur = valeur (st=0). Limité au contexte expression (pas
 `f(x).champ := v` en statement). Exemple `XFnF` + `XFnW` (`F.Get().v`, `F.GetP(5)^.v`).
 OC byte-identique, VM.Mod OK.
+
+## 12/12/2026 (soir 4) — verdict bug 6 : INC/DEC — moitié conforme, moitié corrigé
+
+Rapport Oberon-07 §10.2 (vérifié dans docs/PDF/Oberon07.Report.pdf) : table « INC(v) INC(v, n) »,
+types « INTEGER INTEGER », et « v stands for a variable, x and n for expressions ».
+- v = variable INTEGER uniquement : **conforme** (LONGINT n'existe pas en Oberon-07 ; notre
+  extension pourrait l'ajouter, mais ce n'est pas un bug).
+- 2e arg limité à une constante : **déviation réelle** (n est une expression quelconque).
+  Corrigé dans parser.c et OC.Mod : `INC(v, n)` accepte toute expression INTEGER
+  (codegen: DUP LOAD_AT <expr> IADD/ISUB STORE_AT). Exemple `examples/XInc.Mod`
+  (INC(i, step) avec step variable -> 15, DEC(i, step) -> 10, etc.). OC byte-identique.

@@ -415,7 +415,7 @@ le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances
 - `Out.Real` utilise le format `%g`.
 - Les signaux (ex. `SIGINT`) sont gérés par l'hôte C (`obvm`), pas par le langage.
 - `&` et `OR` **court-circuitent** (ext, 29/11) : dans `a & b`, `b` n'est évalué que si `a` est vrai ; dans `a OR b`, `b` n'est évalué que si `a` est faux.
-- Le 2e argument de `INC`/`DEC` doit être une **constante** (`INC(x)` OK, `INC(x, n)` avec `n` variable refusé).
+- `INC(v)` / `INC(v, n)` : `v` = variable `INTEGER`, `n` = **expression quelconque** de type `INTEGER` (conforme au rapport Oberon-07 §10.2 : « x and n for expressions »). `LONGINT` non accepté (hors rapport).
 - Open arrays uniquement en **paramètres formels** (`ARRAY OF T`) ; ailleurs, les tableaux ont une taille fixe exacte (`VAR a: ARRAY 256 OF CHAR`).
 - Pas d'indexation partielle : `t[i]` sur un `ARRAY n, m OF T` exige les deux indices.
 - Max 16 identificateurs par déclaration (`VAR a, b, ... : T`).

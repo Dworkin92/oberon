@@ -2446,17 +2446,18 @@ BEGIN
       a := ReadFirstIdent(m2);
       t := ParseDesignator(M_ADDR, a, m2);
       IF t # typeInt THEN Err("INC/DEC require INTEGER variable") END;
-      n := delta;
+      Emit(OP_DUP);
+      Emit(OP_LOAD_AT);   (* [addr, v] *)
       IF Accept(S_COMMA) THEN
-        n := ParseConstExpr(nt);
-        IF nt # typeInt THEN Err("INC/DEC amount must be INTEGER constant") END;
-        n := delta * n
+        (* 12/12: rapport Oberon-07 §10.2 — n est une expression quelconque, pas forcément constante *)
+        nt := ParseExpression();
+        IF nt # typeInt THEN Err("INC/DEC amount must be INTEGER") END;
+        IF delta > 0 THEN Emit(OP_IADD) ELSE Emit(OP_ISUB) END   (* [addr, v±n] *)
+      ELSE
+        Emit32(OP_CONST_I, delta);
+        Emit(OP_IADD)
       END;
       Expect(S_RPAREN);
-      Emit(OP_DUP);
-      Emit(OP_LOAD_AT);
-      Emit32(OP_CONST_I, n);
-      Emit(OP_IADD);
       Emit(OP_STORE_AT)
   | PD_INCL, PD_EXCL:
       Expect(S_LPAREN);

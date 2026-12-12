@@ -1894,18 +1894,20 @@ static void predefinedStatement(Obj *o) {
       int m2; Obj *a = readFirstIdent(&m2);
       Type *t = parseDesignator(M_ADDR, a, m2);
       if (t != typeInt) obError(line, "INC/DEC require INTEGER variable");
-      long long n = delta;
-      if (accept(S_COMMA)) {
-        Type *nt; Cell nv = parseConstExpr(&nt);
-        if (nt != typeInt) obError(line, "INC/DEC amount must be INTEGER constant");
-        n = delta * nv;
-      }
-      expect(S_RPAREN);
-      /* stack: [addr]; DUP LOAD_AT + n STORE_AT */
+      /* stack: [addr]; DUP LOAD_AT -> [addr, v] */
       emit(OP_DUP);
       emit(OP_LOAD_AT);
-      emit32(OP_CONST_I, (uint32_t)(int32_t)n);
-      emit(OP_IADD);
+      if (accept(S_COMMA)) {
+        /* 12/12: rapport Oberon-07 §10.2 — n est une expression quelconque, pas forcément constante */
+        Type *nt = parseExpression();
+        if (nt != typeInt) obError(line, "INC/DEC amount must be INTEGER");
+        /* [addr, v, n] -> [addr, v±n] */
+        emit(delta > 0 ? OP_IADD : OP_ISUB);
+      } else {
+        emit32(OP_CONST_I, (uint32_t)(delta > 0 ? 1 : -1));
+        emit(OP_IADD);
+      }
+      expect(S_RPAREN);
       emit(OP_STORE_AT);
       return;
     }
