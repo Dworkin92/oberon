@@ -5,7 +5,7 @@ Un fichier par module. Convention :
 - **Rôle** : à quoi sert le module.
 - **Types / records exportés** : déclarations copiables.
 - **Constantes exportées**.
-- **Procédures exportées** : signature + sémantique + pièges éventuels.
+- **Procédures exportées** : signature + sémantique + chausses-trappes éventuels.
 - **Exemple** : extrait compilable inline ; lien vers l'exemple complet dans
   `bootstrap/examples/` quand il existe.
 - **Voir aussi** : modules liés, docs (LANGAGE.md, FFI.md, GC.md…).

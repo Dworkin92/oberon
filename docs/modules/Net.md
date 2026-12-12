@@ -20,7 +20,7 @@ Fonctionne dans les 3 strates (VM C, `VM.Mod`, natif transpilé).
 | `Net.SetTimeout(s: LONGINT; ms: INTEGER): LONGINT` | timeout de `Recv` en ms (-1 = infini) |
 | `Net.GetPort(s: LONGINT): LONGINT` | port local effectif (utile après `TCPListen(0)`) |
 
-## Pièges
+## Chausses-trappes
 
 - `Send`/`Recv`/`SendTo` travaillent sur des `ARRAY OF CHAR` : **un octet par cellule** (comme `Files`).
 - UDP est non fiable/non ordonné — préférer TCP pour des données critiques, ou ajouter XDR + ACK applicatif.

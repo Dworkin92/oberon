@@ -27,7 +27,7 @@ TYPE File* = POINTER TO FileDesc;   (* opaque *)
 | `Files.Delete(name: ARRAY OF CHAR): BOOLEAN` | supprime le fichier |
 | `Files.Exists(name: ARRAY OF CHAR): BOOLEAN` | test d'existence |
 
-## Pièges
+## Chausses-trappes
 
 - `ARRAY OF CHAR` = **un caractère par cellule** (8 octets) : `Read`/`Write` travaillent cellule par cellule, pas octet par octet compressé.
 - Toujours tester `NIL` après `Open`/`Create`.

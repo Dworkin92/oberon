@@ -57,7 +57,7 @@
 ## 26/11/2026
 
 - **types procéduraux / variables procédurales** (groupe A, premier item) — portés dans les 4 moteurs, test `ProcVar.Mod` → **92/92** (23 ex × 4).
-  - modèle : nouveau kind `TK_PROC` (=11, après TK_LONGINT=10 — piège : VM.Mod avait d'abord mis 10) avec liste de paramètres (Obj chain) + `result` ; égalité **structurelle** (VAR-ness + types + résultat) ; `NIL` assignable à une var procédurale.
+  - modèle : nouveau kind `TK_PROC` (=11, après TK_LONGINT=10 — chausse-trappe : VM.Mod avait d'abord mis 10) avec liste de paramètres (Obj chain) + `result` ; égalité **structurelle** (VAR-ness + types + résultat) ; `NIL` assignable à une var procédurale.
   - sérialisation `.obc` : `writeType`/`registerTypeDeep`/loader C gèrent TK_PROC (nparams, par param typeidx+var, result) ; loader de VM.Mod saute le payload (kind 11) sinon désync « too many procs ».
   - parser : `PROCEDURE [Formals] [: T]` dans `parseType` ; `f := ProcIdent` (ou `M.Proc`) via `tryEmitProcValue` (lexSave/lexRestore, contrôle de signature, refus des procédures imbriquées — pas encore de closures) ; appel indirect `f(args)` en statement et en expression (args d'abord, valeur proc au sommet) ; argument procédural dans `parseArgsList` ; comparaison `f = NIL` / `f = g` autorisée.
   - nouveaux opcodes append-only : `OP_PROCVAL` = 88 (u32 lmod, u32 procIdx — **deux u32**, pas u8+u32 : bug attrapé en instrumentant VM.Mod, pidx lu décalé de 24 bits) et `OP_CALLP` = 89 (pop valeur proc, appel indirect, args en dessous). Valeur proc = cellule taguée `TAG_PROC=0x03` : [tag 8 bits][gid 8 bits][proc 32 bits] (`MK_PROC`/`PROC_GID`/`PROC_IDX` dans ob.h).
@@ -79,7 +79,7 @@
 
 - **threaded code dans VM.Mod** (dernier item du groupe A) — la boucle `Run` ne décode plus d'opcode : chaque slot d'instruction du code guest contient directement une **valeur procédurale** (handler), et le dispatch fait `h := PROCV(code[cofs+pc]); INC(pc); h()`. **96/96** (24 ex × 4 moteurs).
   - prédéfinis de cast ajoutés au compilateur (identité, zéro code émis) : `PROCV(LONGINT): PROCEDURE()` et `PROCC(PROCEDURE()): LONGINT` (type `typeProc0` dans model.c) — nécessaires pour lire/écrire les valeurs proc dans un `ARRAY OF LONGINT`.
-  - VM.Mod : les ~90 branches du `CASE` de `Run` extraites en procédures module-level `H_OP_*` (générées par script), table `handlers: ARRAY OP_COUNT OF Handler` remplie par `InitHandlers()` ; variables de `Run` promues en globales ; `OpLen(op)` pour la traduction ; au chargement, chaque proc est traduit : slot opcode → `PROCC(handlers[op])`, opérandes copiés octet par octet (layout identique, les offsets de saut restent valides). **Piège** : JUMPTABLE — `n` doit être recopié en 4 cellules-octet, pas 1 (bug attrapé par dump : « call of NIL procedure »).
+  - VM.Mod : les ~90 branches du `CASE` de `Run` extraites en procédures module-level `H_OP_*` (générées par script), table `handlers: ARRAY OP_COUNT OF Handler` remplie par `InitHandlers()` ; variables de `Run` promues en globales ; `OpLen(op)` pour la traduction ; au chargement, chaque proc est traduit : slot opcode → `PROCC(handlers[op])`, opérandes copiés octet par octet (layout identique, les offsets de saut restent valides). **Chausse-trappe** : JUMPTABLE — `n` doit être recopié en 4 cellules-octet, pas 1 (bug attrapé par dump : « call of NIL procedure »).
   - **bug lexer réécrit** : `lexSave/lexRestore` avec `ftell`/`fseek` ne marche pas fiable en mode texte Windows (le lookahead était rejoué en double) → remplacé par un **pushback de tokens** (historique `hist[]` + pile `pb[]` dans nextSym ; restore = rejoue les tokens consommés depuis le save, seulement si même fichier — le cas import switch de `src` n'en a pas besoin).
   - perfs Queens : VM.Mod natif (ob2c+gcc) **569 → 433 ms (×1,3)** ; VM.Mod sur obvm ~inchangé (1080 ms, le coût host domine). Le threaded code ouvre la voie aux superinstructions (fusion d'instructions au chargement).
 - **petits items restants** (27/11, groupe A) — `VAR` record params + variables record en ligne + `ARRAY OF RECORD` ; test `RecVar.Mod` → **100/100** (25 ex × 4 moteurs).
@@ -127,7 +127,7 @@
   - vérifié : les **31 exemples** compilés par OC.Mod produisent un .obc **octet-identique** au stage-0 C (`/tmp/octest.sh` : 32/32) ; les .obc produits par OC tournent correctement sur les 4 moteurs.
   - **point fixe d'auto-compilation** : `obvm OC.obc OC.Mod -o selfhost/OC2.obc` (OC2 dans selfhost/ pour que `D/../../selfhost` trouve OCS.obc) puis OC2→OC3.obc ; `cmp OC.obc OC3.obc` **identique** ; OC2 recompile Primes à l'identique.
   - `tests/run_tests.sh` : phase **PASS-OC** (cmp .obc OC vs stage-0) pour chaque exemple → **151/151** (31 ex × 4 moteurs + 31 PASS-OC).
-  - pièges OC.Mod documentés dans REPRISE.md (pas de champ tableau inline de record en param open array, `&` non court-circuitant, INC/DEC = INTEGER+const, labels CASE = consts locales, OCS.Open lit déjà le 1er token, HALT = ident pas mot-clé).
+  - chausses-trappes OC.Mod documentés dans REPRISE.md (pas de champ tableau inline de record en param open array, `&` non court-circuitant, INC/DEC = INTEGER+const, labels CASE = consts locales, OCS.Open lit déjà le 1er token, HALT = ident pas mot-clé).
   - `examples/Fwd.Mod` ajouté (FORWARD, 31e exemple, expected auto-enregistré).
   - bugs corrigés dans la foulée : `OCS.ParseReal` arrondi correctement (mantisse exacte + une seule échelle 10^k, colle à strtod) ; lexer C : `S_FORWARD`=65 append-only, `Obj.forward`, parser FORWARD (reset nparams/nlocals/code à la déclaration réelle).
 - **28/11 (soir tard) — `ob2c --embed` : exécutables natifs 100 % autonomes** :
@@ -151,7 +151,7 @@
   - sweep `tests/oc_c_sweep.sh` : **31/31 PASS-OCC** (OC -c → gcc → run == attendu, tous exemples dont imports/closures/SQLite).
   - **POINT FIXE C** : `obvm OC.obc OC.Mod -c -o OC.c` (4,4 Mo, 119 procs) → gcc → `oc2.exe` (compilateur natif 100 % Oberon) → `oc2.exe OC.obc OC.Mod -c -o OC.c` → `cmp` **identique** ; oc2 recompile Primes byte-identique au stage-0.
   - `run_tests.sh` : nouvelle phase **PASS-OCC** par exemple.
-  - bugs lexer corrigés (ne pas régresser) : l'échappement `""` dans les chaînes avait un double `adv()` qui sautait un caractère — aucun code existant ne l'utilisait, révélé par les chaînes C émises : fix dans `lexer.c` (1 adv) et `OCS.Mod` (1 Adv). Pièges OC.Mod : `NEW` sur champ de record indexé ne pose pas la valeur (utiliser une variable temporaire) ; `LEN` sur champ tableau d'un param VAR record voit nil (utiliser un tableau global de StrRef, `cPaths`) ; `INC(j,k)` interdit (constante seulement) ; `i` d'index doit être INTEGER (pas LONGINT) ; chaînes = guillemets `"` avec `""` comme échappement (pas de `\n`, pas de `'` comme délimiteur).
+  - bugs lexer corrigés (ne pas régresser) : l'échappement `""` dans les chaînes avait un double `adv()` qui sautait un caractère — aucun code existant ne l'utilisait, révélé par les chaînes C émises : fix dans `lexer.c` (1 adv) et `OCS.Mod` (1 Adv). Chausses-trappes OC.Mod : `NEW` sur champ de record indexé ne pose pas la valeur (utiliser une variable temporaire) ; `LEN` sur champ tableau d'un param VAR record voit nil (utiliser un tableau global de StrRef, `cPaths`) ; `INC(j,k)` interdit (constante seulement) ; `i` d'index doit être INTEGER (pas LONGINT) ; chaînes = guillemets `"` avec `""` comme échappement (pas de `\n`, pas de `'` comme délimiteur).
 - **29/11 (soir) — conformité report : BYTE, PACK, UNPK implémentés** :
   - `BYTE` (type prédeclared 0..255, compatible INTEGER dans les deux sens, §6.1 du report) : nouveau `TK_BYTE` (append-only), `typeByte`, règles dans `typeAssignable`, normalisation BYTE→INTEGER dans les expressions, et **contrôle de domaine 0..255** à l'assignation/param/RETURN via builtin `B_BYTECHK`=92 (1 param, 1 résultat, la valeur reste sur la pile). Trap vérifié : `b := 300` → runtime error.
   - `PACK(VAR x: REAL; n: INTEGER)` / `UNPK(VAR x: REAL; VAR n: INTEGER)` (§10.2) : builtins `B_PACK`=93 / `B_UNPK`=94. C : `ldexp`/`frexp` (UNPK : x = m*2^e → x:=2m, n:=e-1, donc 48 → 1.5 x 2^5 ✓). VM.Mod : version arithmétique (boucles ×2/÷2, exacte en double) — le bit-surgery sur LONGINT signé était piégeux.
@@ -178,7 +178,7 @@
   - 12 superinstructions **locales au threaded code** (ids 100–111, jamais écrits dans le .obc) : `F_LL_BIN`, `F_LC_BIN`, `F_STK_L_BIN`, `F_LL_BIN_ST`, `F_INC_L`, `F_MOV_LL`, `F_GG_BIN`, `F_GC_BIN`, `F_STK_G_BIN`, `F_GG_BIN_GST`, `F_INC_G`, `F_MOV_GG`. Principe : une séquence reconnue est remplacée par UN slot handler suivi des octets originaux (i+1..len-1) — **longueur totale identique**, donc les cibles de saut (offsets d'octets) restent valides, aucun remap. Pre-pass `ScanTargets` (JMP/JZ/JNZ/JUMPTABLE) + garde `NoTgt` : on ne fusionne jamais à travers une cible de saut. Handlers fusionnés lisent les opérandes aux offsets originaux (orig i+k → cofs+pc+(k-1)) ; `IntBin` reproduit exactement la sémantique des H_OP_* (ToI32 pour IADD/ISUB/IMUL, check division par zéro, comparaisons 0/1).
   - Boucle `Run` : on ne resynchronise cur/cofs/pc depuis la frame que quand fp a changé (call/ret) — CALL/CALLP sauvent eux-mêmes fpc[fp-1] := pc ; plus d'écriture `fpc[fp-1] := pc` à chaque instruction.
   - Mesures `Bench` (20M itérations) VM.Mod **natif** : 141124 ms → 118146 (fusion) → **93078 ms** (×1,52) ; obvm C = 2642 ms. Sorties identiques (acc=571428651428562, Queens 92). Suite complète : **225/225**.
-  - Pièges : INC(x, expr) exige une constante dans notre dialecte ; offsets des handlers fusionnés = offsets originaux - 1 (pc pointe après le slot handler).
+  - Chausses-trappes : INC(x, expr) exige une constante dans notre dialecte ; offsets des handlers fusionnés = offsets originaux - 1 (pc pointe après le slot handler).
 - **29/11 (soir) — recommandation d'usage documentée** (docs/INSTALL.md §0, lien depuis le README) : binaire performant livré = `ob2c`/`OC -c` (+ `--embed`) + gcc (~0,4–0,6 s sur Bench vs 2,6 s obvm vs 93 s VM.Mod natif) ; dev/test rapide = `obc`+`obvm` ; oracle sémantique = phases PASS-VM/PASS-VMN ; évolution du langage = `selfhost/OC.Mod` (source de vérité, parser C du stage-0 figé).
 - **29/11 (soir) — réorganisation : build/ à la racine du projet** :
   - `bootstrap/build.sh` et `bootstrap/Makefile` supprimés. Nouveau `Makefile` racine (Linux/MSYS2, détection OS via uname, rpath `$ORIGIN`-absolu vers build/lib sous Linux) + `build.cmd` (Windows cmd.exe, gcc winlibs 16.2.0 auto-détecté). Les deux produisent `build/{bin,lib,include,gen,obj}` à la racine = notre OBERON_HOME local.
@@ -298,7 +298,7 @@
 - Builtin ids **104–114** (append-only) : `TCPListen/TCPAccept/TCPConnect/UDPBind/
   Send/Recv/SendTo/RecvFrom/Close/SetTimeout/GetPort`. Déclarés dans parser.c
   (module builtin `Net`, `installImport`), dispatch dans rt.c (`refToBuf`/`bufToRef`,
-  `strToArray`, `memWrite` pour les VAR out). **Piège trouvé** : `SendTo` prend `port`
+  `strToArray`, `memWrite` pour les VAR out). **Chausse-trappe trouvé** : `SendTo` prend `port`
   par valeur (z5={0,1,0,0,0}) — un VAR ici passait une adresse taguée comme port →
   sendto -1 → « index out of range » en aval. `SetTimeout` déclaré avec type de retour
   LONGINT (cohérence hasResult). VM.Mod : `IMPORT Net` + cases 104–114 dans CallBuiltin
@@ -520,7 +520,7 @@ Nouvelles fusions peephole (ids F_* 112-123, append-only, MAXHAND=128) + handler
   +LOAD_LOCAL+STORE_AT — accès tableau 2-3 dispatchs → 1, bounds-check conservé.
 - **F_LD_TOA_CADD / F_PTRF_G_ST / F_PTRF_C_ST** (115, 122, 123) : champ via pointeur
   `LOAD_AT+TO_ADDR+CONST_I+AADD` (+ valeur + STORE_AT) — jusqu'à 6 dispatchs → 1.
-  **Piège** : dans une fusion, le handler remplace TOUTE la séquence — il faut inclure
+  **Chausse-trappe** : dans une fusion, le handler remplace TOUTE la séquence — il faut inclure
   l'effet du LOAD_AT de tête (`a := MemRead(Pop())`), sinon on re-tague une adresse déjà
   taguée → « bad address » (bug trouvé par SetDemo/GcStress, corrigé).
 - **F_TOA_ADD / F_TOA_ADD_LD** (116-117) : TO_ADDR+AADD(+LOAD_AT).
@@ -574,7 +574,7 @@ runtime records via `Type.rtTag` dans rt.c. VM.Mod : pool qnames `tq[65536]` + `
 (**tqN initialisé à 1** : 0 = « pas de qname »), alias des tags records par qname (`tqG/tqK/tqE`).
 OC.Mod : `TypeDesc.defMod`, `WriteType`/`WriteModule` v2, `LoadObc` v1/v2 + canonicalisation —
 émission **byte-identique** au stage-0 vérifiée (cmp). Ordre de sérialisation d'un type :
-`u8 kind, str nom, str defMod, u8 exported` (piège : ne pas lire exported avant defMod —
+`u8 kind, str nom, str defMod, u8 exported` (chausse-trappe : ne pas lire exported avant defMod —
 bug trouvé par VM.Mod « index out of range in LoadMod »). Exemple `examples/XModA/B/C.Mod`
 (pointeur récursif cross-module + `IS` cross-module) ajouté à TESTS_LIST. Côté C et VM.Mod :
 `42->nil` + `IS OK`.

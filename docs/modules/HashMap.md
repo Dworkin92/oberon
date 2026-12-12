@@ -29,7 +29,7 @@ TYPE HashProc* = PROCEDURE(VAR k: ANY): LONGINT;
 | `HashMap.StrHash(VAR k: ANY): LONGINT` | hash du **contenu** d'une chaîne |
 | `HashMap.StrEq(VAR a, b: ANY): BOOLEAN` | égalité de chaînes |
 
-## Pièges
+## Chausses-trappes
 
 - **Clé chaîne** : passer `StrHash`/`StrEq`, pas les défauts (sinon identité de pointeur, deux chaînes égales ne matcheront pas).
 - Ne pas appeler une proc via un champ record (`m.hash(k)` non supporté) : copier dans une variable locale d'abord.

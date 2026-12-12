@@ -14,7 +14,7 @@
 | `Strings.IntToStr(x: INTEGER; VAR dst: ARRAY OF CHAR)` | conversion entier → chaîne |
 | `Strings.StrToInt(s: ARRAY OF CHAR; VAR x: INTEGER): BOOLEAN` | conversion chaîne → entier, FALSE si invalide |
 
-## Pièges
+## Chausses-trappes
 
 - `dst` doit être assez grand : les écritures sont tronquées proprement (0X final), jamais de dépassement.
 - `StrToInt` accepte un signe `-` en tête.

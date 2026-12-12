@@ -25,7 +25,7 @@ TYPE List* = POINTER TO ListDesc;          (* opaque: head, tail, n *)
 | `Lists.ForEach(l: List; p: Proc)` | appelle `p(v, i)` pour chaque élément |
 | `Lists.Clear(l: List)` | vide la liste (libère tous les nœuds) |
 
-## Pièges
+## Chausses-trappes
 
 - `Get`/`Set`/`Remove` sont en O(n) (liste chaînée).
 - Un élément `ANY` contenant un pointeur doit rester atteignable : le GC le trace via le nœud (champ `ANY` = TK_ANY tracé comme pointeur).

@@ -95,7 +95,7 @@ désactive le déclenchement auto du GC (mesures seulement).
 La VM invité a son propre tas (`heap`/`blk`/`gcmark`/`gcw` = tableaux ouverts alloués avec
 `NEW(..., heapCap)`, `heapCap` lu par `HeapFloor()`), sa propre pile (`stack: StackArr`,
 `stackCap` lu par `StackFloor()`, croissance par `GrowStack` — 10/12), son propre pool de code
-threadé. **Piège** : jamais de grand tableau en *local* d'une procédure hot — chaque `Out.*`
+threadé. **Chausse-trappe** : jamais de grand tableau en *local* d'une procédure hot — chaque `Out.*`
 du programme invité passait par `CallBuiltin` dont les tampons 8192 étaient des locaux, ce qui
 allouait ~33k cellules sur le tas *hôte* par instruction et déclenchait un GC hôte complet
 (corrigé 10/12 : tampons promus en globales).

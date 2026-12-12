@@ -18,7 +18,7 @@ alignement 4 octets**, portable entre machines/OS (utilisé avec [Net.md](Net.md
 | `Xdr.GetString(VAR buf; VAR pos; VAR s: ARRAY OF CHAR): INTEGER` | lit une string XDR, retourne la longueur |
 | `Xdr.StrLen(VAR s: ARRAY OF CHAR): INTEGER` | longueur sans 0X |
 
-## Pièges
+## Chausses-trappes
 
 - `pos` avance de lui-même ; prévoir `buf` assez grand (`Xdr.Pad` pour les tailles).
 - Pas de longueur pour `PutBytes` : le protocole applicatif doit la transmettre (ou utiliser `PutString`).

@@ -29,7 +29,7 @@ TYPE BigSet* = POINTER TO BigSetDesc;   (* opaque: words + n *)
 | `BigSet.ForEach(s: BigSet; p: IterProc)` | itère les éléments en ordre croissant |
 | `BigSet.Clear(VAR s: BigSet)` | vide (libère le tableau) |
 
-## Pièges
+## Chausses-trappes
 
 - `Union`/`Inter`/`Diff` **retournent un nouvel ensemble** (pas d'aliasing possible).
 - Éléments négatifs ignorés (`Incl`/`Excl`) ou `FALSE` (`Member`).
