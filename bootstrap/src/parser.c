@@ -994,46 +994,7 @@ static Obj *readFirstIdent(int *mod) {
    st: 0 = stack top is a value, 1 = stack top is a tagged address of storage */
 static int gDesigHdr; /* header cells before the payload of the last designator's record addr (2 heap, 0 inline) */
 
-static Type *parseDesignator(int mode, Obj *o, int mod) {
-  Type *t = o->type;
-  int st = 0;
-  int hdr = 0; /* 2 if the record address points to a heap object header, 0 if payload start */
-  gDesigHdr = 0;
-  switch (o->cls) {
-    case CL_CONST:
-      if (t->kind == TK_REAL) { emit(OP_CONST_R); bufU64(&curProc->code, (uint64_t)o->cval); }
-      else if (t->kind == TK_LONGINT) { emit(OP_CONST_L); bufU64(&curProc->code, (uint64_t)o->cval); }
-      else emit32(OP_CONST_I, (uint32_t)(int32_t)o->cval);
-      return t;
-    case CL_VAR:
-      if (o->level == 0) {
-        if (mode == M_VAL) {
-          if (t->kind == TK_RECORD) { emitGlobalOp(OP_ADDR_GLOBAL, mod, o->offset); st = 1; }
-          else { emitGlobalOp(OP_LOAD_GLOBAL, mod, o->offset); st = 0; }
-        } else { emitGlobalOp(OP_ADDR_GLOBAL, mod, o->offset); st = 1; }
-      } else {
-        uint32_t op = (uint32_t)(((curLevel - o->level) << 16) | (o->offset & 0xFFFF));
-        if (o->isVarParam) {
-          emit32(OP_ADDR_LOCAL, op);
-          emit(OP_LOAD_AT); /* effective address passed by caller */
-          st = 1;
-          if (mode == M_VAL) {
-            if (t->kind == TK_ARRAY || t->kind == TK_POINTER) { emit(OP_LOAD_AT); }
-            else if (t->kind == TK_RECORD) { /* value is the record addr already */ }
-            else { emit(OP_LOAD_AT); }
-            st = 0;
-          }
-        } else {
-          if (mode == M_VAL) {
-            if (t->kind == TK_RECORD) { emit32(OP_ADDR_LOCAL, op); st = 1; } /* record value = its address */
-            else { emit32(OP_LOAD_LOCAL, op); st = 0; }
-          } else { emit32(OP_ADDR_LOCAL, op); st = 1; }
-        }
-      }
-      break;
-    default:
-      obError(line, "'%s' is not a variable", o->name);
-  }
+static Type *parseSelectors(Type *t, int st, int hdr, int mode) {
   /* selectors */
   int addrIsPayload = 0; /* st==1 but the address is already a payload start
                             (inline array field / array element), not a slot holding a ref */
@@ -1150,6 +1111,165 @@ static Type *parseDesignator(int mode, Obj *o, int mod) {
     }
   } /* M_VARARG: leave as-is */
   return t;
+}
+
+
+static Type *parseDesignator(int mode, Obj *o, int mod) {
+  Type *t = o->type;
+  int st = 0;
+  int hdr = 0; /* 2 if the record address points to a heap object header, 0 if payload start */
+  gDesigHdr = 0;
+  switch (o->cls) {
+    case CL_CONST:
+      if (t->kind == TK_REAL) { emit(OP_CONST_R); bufU64(&curProc->code, (uint64_t)o->cval); }
+      else if (t->kind == TK_LONGINT) { emit(OP_CONST_L); bufU64(&curProc->code, (uint64_t)o->cval); }
+      else emit32(OP_CONST_I, (uint32_t)(int32_t)o->cval);
+      return t;
+    case CL_VAR:
+      if (o->level == 0) {
+        if (mode == M_VAL) {
+          if (t->kind == TK_RECORD) { emitGlobalOp(OP_ADDR_GLOBAL, mod, o->offset); st = 1; }
+          else { emitGlobalOp(OP_LOAD_GLOBAL, mod, o->offset); st = 0; }
+        } else { emitGlobalOp(OP_ADDR_GLOBAL, mod, o->offset); st = 1; }
+      } else {
+        uint32_t op = (uint32_t)(((curLevel - o->level) << 16) | (o->offset & 0xFFFF));
+        if (o->isVarParam) {
+          emit32(OP_ADDR_LOCAL, op);
+          emit(OP_LOAD_AT); /* effective address passed by caller */
+          st = 1;
+          if (mode == M_VAL) {
+            if (t->kind == TK_ARRAY || t->kind == TK_POINTER) { emit(OP_LOAD_AT); }
+            else if (t->kind == TK_RECORD) { /* value is the record addr already */ }
+            else { emit(OP_LOAD_AT); }
+            st = 0;
+          }
+        } else {
+          if (mode == M_VAL) {
+            if (t->kind == TK_RECORD) { emit32(OP_ADDR_LOCAL, op); st = 1; } /* record value = its address */
+            else { emit32(OP_LOAD_LOCAL, op); st = 0; }
+          } else { emit32(OP_ADDR_LOCAL, op); st = 1; }
+        }
+      }
+      break;
+    default:
+      obError(line, "'%s' is not a variable", o->name);
+  }
+  return parseSelectors(t, st, hdr, mode);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 }
 
 /* ---------- expressions ---------- */
@@ -1573,6 +1693,13 @@ static Type *parseFactor(void) {
         if (sym == S_LPAREN) parseCallArgs(o, mod);
         else if (o->nparams == 0) emitCall(o, mod);
         else obError(line, "expected '(' in call to '%s'", o->name);
+        /* 12/12: selecteurs sur le résultat d'appel: f(x).champ, f(x)^, f(x)[i] */
+        if (sym == S_DOT || sym == S_CARET || sym == S_LBRACK) {
+          Type *rt = o->type;
+          /* record value on the stack = its payload address (st=1, hdr=0) */
+          int st = (rt->kind == TK_RECORD) ? 1 : 0;
+          return parseSelectors(rt, st, 0, M_VAL);
+        }
         return o->type;
       }
       if (o->cls == CL_VAR && o->type && o->type->kind == TK_PROC && sym == S_LPAREN) {

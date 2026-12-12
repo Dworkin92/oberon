@@ -1616,47 +1616,13 @@ BEGIN
 END ReadFirstIdent;
 
 (* st: 0 = stack top is a value, 1 = stack top is a tagged address of storage *)
-PROCEDURE ParseDesignator(mode: INTEGER; o: Obj; mod: INTEGER): Type;
-VAR t: Type; st, hdr, h, nd, k, m, ix: INTEGER;
+PROCEDURE ParseSelectors(t: Type; st, hdr, mode: INTEGER): Type;
+VAR h, nd, k, m, ix: INTEGER;
     addrIsPayload, done, more: BOOLEAN;
     fname: ARRAY 64 OF CHAR;
     fl: Field;
     it, rt, rec: Type;
 BEGIN
-  t := o.typ;
-  st := 0;
-  hdr := 0;
-  gDesigHdr := 0;
-  IF o.cls = CL_CONST THEN
-    IF t.kind = TK_REAL THEN Emit64(OP_CONST_R, o.cval)
-    ELSIF t.kind = TK_LONGINT THEN Emit64(OP_CONST_L, o.cval)
-    ELSE Emit32(OP_CONST_I, o.cval) END;
-    RETURN t
-  END;
-  IF o.cls # CL_VAR THEN ErrN("is not a variable", o.name) END;
-  IF o.level = 0 THEN
-    IF mode = M_VAL THEN
-      IF t.kind = TK_RECORD THEN EmitGlobalOp(OP_ADDR_GLOBAL, mod, o.offset); st := 1
-      ELSE EmitGlobalOp(OP_LOAD_GLOBAL, mod, o.offset); st := 0 END
-    ELSE EmitGlobalOp(OP_ADDR_GLOBAL, mod, o.offset); st := 1 END
-  ELSE
-    IF o.isVarParam THEN
-      Emit32(OP_ADDR_LOCAL, (curLevel - o.level) * 65536 + o.offset);
-      Emit(OP_LOAD_AT); (* effective address passed by caller *)
-      st := 1;
-      IF mode = M_VAL THEN
-        IF (t.kind = TK_ARRAY) OR (t.kind = TK_POINTER) THEN Emit(OP_LOAD_AT)
-        ELSIF t.kind = TK_RECORD THEN (* value is the record addr already *)
-        ELSE Emit(OP_LOAD_AT) END;
-        st := 0
-      END
-    ELSE
-      IF mode = M_VAL THEN
-        IF t.kind = TK_RECORD THEN Emit32(OP_ADDR_LOCAL, (curLevel - o.level) * 65536 + o.offset); st := 1
-        ELSE Emit32(OP_LOAD_LOCAL, (curLevel - o.level) * 65536 + o.offset); st := 0 END
-      ELSE Emit32(OP_ADDR_LOCAL, (curLevel - o.level) * 65536 + o.offset); st := 1 END
-    END
-  END;
   (* selectors *)
   addrIsPayload := FALSE;
   done := FALSE;
@@ -1760,6 +1726,153 @@ BEGIN
     END
   END;
   RETURN t
+END ParseSelectors;
+
+
+PROCEDURE ParseDesignator(mode: INTEGER; o: Obj; mod: INTEGER): Type;
+VAR t: Type; st, hdr, h, nd, k, m, ix: INTEGER;
+    addrIsPayload, done, more: BOOLEAN;
+    fname: ARRAY 64 OF CHAR;
+    fl: Field;
+    it, rt, rec: Type;
+BEGIN
+  t := o.typ;
+  st := 0;
+  hdr := 0;
+  gDesigHdr := 0;
+  IF o.cls = CL_CONST THEN
+    IF t.kind = TK_REAL THEN Emit64(OP_CONST_R, o.cval)
+    ELSIF t.kind = TK_LONGINT THEN Emit64(OP_CONST_L, o.cval)
+    ELSE Emit32(OP_CONST_I, o.cval) END;
+    RETURN t
+  END;
+  IF o.cls # CL_VAR THEN ErrN("is not a variable", o.name) END;
+  IF o.level = 0 THEN
+    IF mode = M_VAL THEN
+      IF t.kind = TK_RECORD THEN EmitGlobalOp(OP_ADDR_GLOBAL, mod, o.offset); st := 1
+      ELSE EmitGlobalOp(OP_LOAD_GLOBAL, mod, o.offset); st := 0 END
+    ELSE EmitGlobalOp(OP_ADDR_GLOBAL, mod, o.offset); st := 1 END
+  ELSE
+    IF o.isVarParam THEN
+      Emit32(OP_ADDR_LOCAL, (curLevel - o.level) * 65536 + o.offset);
+      Emit(OP_LOAD_AT); (* effective address passed by caller *)
+      st := 1;
+      IF mode = M_VAL THEN
+        IF (t.kind = TK_ARRAY) OR (t.kind = TK_POINTER) THEN Emit(OP_LOAD_AT)
+        ELSIF t.kind = TK_RECORD THEN (* value is the record addr already *)
+        ELSE Emit(OP_LOAD_AT) END;
+        st := 0
+      END
+    ELSE
+      IF mode = M_VAL THEN
+        IF t.kind = TK_RECORD THEN Emit32(OP_ADDR_LOCAL, (curLevel - o.level) * 65536 + o.offset); st := 1
+        ELSE Emit32(OP_LOAD_LOCAL, (curLevel - o.level) * 65536 + o.offset); st := 0 END
+      ELSE Emit32(OP_ADDR_LOCAL, (curLevel - o.level) * 65536 + o.offset); st := 1 END
+    END
+  END;
+  RETURN ParseSelectors(t, st, hdr, mode)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 END ParseDesignator;
 
 (* ---------- expressions ---------- *)
@@ -2145,6 +2258,13 @@ BEGIN
         IF OCS.sym = S_LPAREN THEN ParseCallArgs(o, mod)
         ELSIF o.nparams = 0 THEN EmitCall(o, mod)
         ELSE ErrN("expected ( in call to", o.name) END;
+        (* 12/12: sélecteurs sur le résultat d'appel: f(x).champ, f(x)^, f(x)[i] *)
+        IF (OCS.sym = S_DOT) OR (OCS.sym = S_CARET) OR (OCS.sym = S_LBRACK) THEN
+          (* record en retour = son adresse payload sur la pile (st=1, hdr=0) *)
+          IF o.typ.kind = TK_RECORD THEN RETURN ParseSelectors(o.typ, 1, 0, M_VAL)
+          ELSE RETURN ParseSelectors(o.typ, 0, 0, M_VAL)
+          END
+        END;
         RETURN o.typ
       END;
       IF (o.cls = CL_VAR) & (o.typ # NIL) & (o.typ.kind = TK_PROC) & (OCS.sym = S_LPAREN) THEN

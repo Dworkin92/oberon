@@ -613,3 +613,14 @@ Deux causes :
 
 Vérifié : `CONST Lim = K.Max + 2`, `CASE x OF ... | K.Max:`, `b := K.Flag`, `Out.Int(K.Max, 0)`
 — C, OC byte-identique, VM.Mod. Exemple `examples/KC.Mod` + `XConst.Mod` dans TESTS_LIST.
+
+## 12/12/2026 (soir 3) — bug 5 : sélecteurs sur résultat de fonction (f(x).champ, f(x)^)
+
+`parseFactor`/`ParseFactor` rendaient le type de l'appel sans consommer les sélecteurs
+ suivants -> `f(x).v` échouait ("argument type mismatch" car le record entier était passé).
+Fix : extraction de la boucle de sélecteurs de `parseDesignator`/`ParseDesignator` dans
+`parseSelectors(t, st, hdr, mode)` (parser.c + OC.Mod) ; après un appel de fonction en
+expression, si `.`/`^`/`[` suit, on enchaîne dessus — record en retour = adresse payload sur
+la pile (st=1, hdr=0), pointeur = valeur (st=0). Limité au contexte expression (pas
+`f(x).champ := v` en statement). Exemple `XFnF` + `XFnW` (`F.Get().v`, `F.GetP(5)^.v`).
+OC byte-identique, VM.Mod OK.

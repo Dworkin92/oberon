@@ -1,0 +1,8 @@
+MODULE XFnF;
+TYPE R = RECORD v: INTEGER END;
+VAR g: R; gp: POINTER TO R;
+PROCEDURE Get*(): R;
+BEGIN RETURN g END Get;
+PROCEDURE GetP*(x: INTEGER): POINTER TO R;
+BEGIN gp^.v := x; RETURN gp END GetP;
+BEGIN g.v := 99; NEW(gp); gp^ := g END XFnF.
