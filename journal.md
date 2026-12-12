@@ -530,3 +530,11 @@ Nouvelles fusions peephole (ids F_* 112-123, append-only, MAXHAND=128) + handler
 Résultats (VM.Mod sur obvm) : Queens 673k → 508k dispatchs (-25%), GcStress 8,4M → 4,4M (-48%) ;
 sorties identiques partout (Queens/Primes/GcStress/SetDemo/DeepRec/RecVar/Closure OK).
 Profiling : `OBERON_PROFILE=1 obvm VM.obc X.obc` → top-30 handlers avec noms en fin de run.
+
+## 12/12/2026 — doc docs/VM.md
+
+`docs/VM.md` : les 3 moteurs (obvm C computed-goto / VM.exe natif / VM.Mod threaded), le modèle
+d'exécution (cellules 64 bits taguées, pile valeurs + frames, liens statiques, closures), le jeu
+d'instructions complet (97 opcodes avec opérandes et sémantique, tableau), le format .obc
+(« OBC7 » v1, sections), les builtins (ids 255), le threaded code + fusions F_* 100-123 +
+profilage OBERON_PROFILE=1, outils et réglages. Lié depuis README.md et REPRISE.md.
