@@ -538,3 +538,15 @@ d'exécution (cellules 64 bits taguées, pile valeurs + frames, liens statiques,
 d'instructions complet (97 opcodes avec opérandes et sémantique, tableau), le format .obc
 (« OBC7 » v1, sections), les builtins (ids 255), le threaded code + fusions F_* 100-123 +
 profilage OBERON_PROFILE=1, outils et réglages. Lié depuis README.md et REPRISE.md.
+
+## 12/12/2026 — install relogeable : rpath $ORIGIN/../lib sous Linux
+
+Réponse à la question « même phénomène sous Linux ? » : oui et non. Sous Windows, le loader
+cherche les DLL dans le répertoire de l'exe PUIS dans le PATH (pas de $ORIGIN) : donc soit
+copier liboberon.dll dans bin/, soit mettre %OBERON_HOME%\lib dans le PATH — les deux marchent.
+Sous Linux, le loader ne regarde PAS le répertoire de l'exe : il lui faut un rpath/runpath ou
+LD_LIBRARY_PATH. Le Makefile utilisait un rpath ABSOLU ($(CURDIR)/build/lib) : OK dans l'arbre
+de build, mais cassé si l'install est déplacée. Corrigé : rpath relatif **$ORIGIN/../lib**
+(baked, relogeable) + rpath absolu en repli. Vérifié sous WSL2 : binaire déplacé dans
+/tmp/oberon_reloc/bin trouve ../lib/liboberon.so sans LD_LIBRARY_PATH. Doc INSTALL.md §3
+mise à jour (procédure Windows vs Linux).

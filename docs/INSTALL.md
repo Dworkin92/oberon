@@ -118,9 +118,16 @@ setx OBERON_PATH C:\MesProjetsOberon\lib
 setx PATH "%PATH%;%OBERON_HOME%\lib"
 ```
 
-> ⚠️ `%OBERON_HOME%\lib` **doit figurer dans le `PATH`** : c'est là que le loader
-> Windows trouve `liboberon.dll` au lancement des outils et des exécutables natifs
-> (le répertoire de l'exe `bin/` est exploré en premier, puis le `PATH`).
+> ⚠️ Sous **Windows**, le loader cherche `liboberon.dll` d'abord **dans le répertoire de
+> l'exe** (`bin/`), puis dans le `PATH` — il n'existe pas d'équivalent de `$ORIGIN`.
+> Deux possibilités équivalentes :
+> - copier `liboberon.dll` (et `sqlite3.dll`) **dans `bin/`** à côté des exes, ou
+> - laisser les DLL dans `lib/` et mettre **`%OBERON_HOME%\lib` dans le `PATH`** (cf. `setx` ci-dessus).
+>
+> Sous **Linux/macOS**, le loader ne regarde **pas** le répertoire de l'exe : le Makefile
+> baked dans chaque binaire un rpath **`$ORIGIN/../lib`** (relogeable : l'installation peut être
+> déplacée sans réinstaller) plus le rpath absolu de l'arbre de build. Rien à faire à l'install ;
+> repli si besoin : `LD_LIBRARY_PATH=$OBERON_HOME/lib`.
 
 - **`OBERON_HOME`** : racine de l'installation. Si absent, il est déduit automatiquement
   du chemin de l'exécutable lancé, en retirant le `\bin` final — c'est pourquoi les

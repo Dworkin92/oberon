@@ -33,11 +33,13 @@ ifneq (,$(IS_WIN))
   LIBLINK = -L$(LIB) -loberon -lws2_32
   SQLITE_DLL = $(if $(wildcard /c/Local/Tools/sqlite3/sqlite3.dll),/c/Local/Tools/sqlite3/sqlite3.dll,)
 else
-  # Linux/macOS: shared object + rpath so build/bin exes find ../lib without env vars
+  # Linux/macOS: shared object + rpath so build/bin exes find ../lib without env vars.
+  # $ORIGIN/../lib = relogeable (l'install peut être déplacée) ; le rpath absolu
+  # $(CURDIR)/$(LIB) sert de repli pour l'arbre de build.
   EXE =
   SHARED = $(LIB)/liboberon.so
   SHLINK = -shared -ldl
-  LIBLINK = -L$(LIB) -loberon -Wl,-rpath,$(CURDIR)/$(LIB) -ldl
+  LIBLINK = -L$(LIB) -loberon -Wl,-rpath,'$$ORIGIN/../lib' -Wl,-rpath,$(CURDIR)/$(LIB) -ldl
   CFLAGS += -fPIC   # required to link a .so from these objects
   SQLITE_DLL =
 endif
