@@ -249,7 +249,9 @@ BEGIN
     ELSIF (ch = 101) OR (ch = 69) THEN                   (* e ou E : exposant ou hexa *)
       c2 := Files.ReadByte(f);
       IF (IsDigit(c2) OR (c2 = 43) OR (c2 = 45)) & ~isHex THEN
-        isReal := TRUE; IF n < 127 THEN buf[n] := 'E'; INC(n) END; Adv;
+        isReal := TRUE; IF n < 127 THEN buf[n] := 'E'; INC(n) END; UnGet(c2); Adv;
+        (* 12/12: UnGet AVANT Adv — ReadByte avait consommé c2 (signe ou 1er chiffre),
+           Adv le perdait : 1.0e-4 devenait "1.0E4" = 10000 *)
         IF (ch = 43) OR (ch = 45) THEN IF n < 127 THEN buf[n] := CHR(ch); INC(n) END; Adv END
       ELSE
         UnGet(c2);

@@ -95,7 +95,9 @@ static void readNumber(void) {
         int c2 = fgetc(src);
         if (isDigit(c2) || ((c2 == '+' || c2 == '-') )) {
           /* exponent of real: only if we already have a dot or it's like 1E3 */
-          if (!isHex) { isReal = 1; buf[n++] = 'E'; adv(); 
+          if (!isHex) { isReal = 1; buf[n++] = 'E'; ungetc(c2, src); adv();
+            /* 12/12: ungetc BEFORE adv — c2 (signe ou 1er chiffre) était consommé par fgetc,
+               adv() le perdait (1.0e-4 devenait "1.0E4" = 10000) */
             if (ch == '+' || ch == '-') { buf[n++] = (char)ch; adv(); }
             continue;
           }
@@ -112,7 +114,7 @@ static void readNumber(void) {
       if (ch == 'E') {
         int c2 = fgetc(src);
         if (!isHex && (isDigit(c2) || c2 == '+' || c2 == '-')) {
-          isReal = 1; buf[n++] = 'E'; adv();
+          isReal = 1; buf[n++] = 'E'; ungetc(c2, src); adv();   /* 12/12: ungetc avant adv, idem */
           if (ch == '+' || ch == '-') { buf[n++] = (char)ch; adv(); }
           continue;
         }

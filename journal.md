@@ -550,3 +550,12 @@ de build, mais cassé si l'install est déplacée. Corrigé : rpath relatif **$O
 (baked, relogeable) + rpath absolu en repli. Vérifié sous WSL2 : binaire déplacé dans
 /tmp/oberon_reloc/bin trouve ../lib/liboberon.so sans LD_LIBRARY_PATH. Doc INSTALL.md §3
 mise à jour (procédure Windows vs Linux).
+
+## 12/12/2026 — bug littéraux REAL : le signe de l'exposant était perdu
+
+`1.0e-4` était lu 10000, `1.0e4` lu 1. Cause : dans le scan de l'exposant, le peek
+(`fgetc` en C / `Files.ReadByte` en OCS.Mod) consommait le signe (ou le 1er chiffre)
+puis `adv()` sautait encore un caractère — le buffer devenait "1.0E4". Corrigé des deux
+côtés (lexer.c branches 'e'/'E', OCS.Mod ReadNumber) par ungetc/UnGet AVANT adv.
+Vérifié : 1.0e-4=0.0001, 1.0e4=10000, 2.5e-1=0.25, 1E3=1000, 1.5E+2=150, 6.02e23, 1e-22,
+et hex préservé (0EFH=239). `examples/RealT.Mod` ajouté à TESTS_LIST. OC byte-identique.
