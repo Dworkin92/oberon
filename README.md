@@ -352,7 +352,7 @@ Modules réutilisables importables depuis n'importe quel programme. **Chemin de 
 2. idem dans `<dir>/../lib` ;
 3. idem dans `<dir>/../../lib` (le `lib/` de la racine du projet — couvre `bootstrap/examples/` et `selfhost/`).
 
-Si seul `M.Mod` est trouvé, il est compilé à la volée en `M.obc` à côté du source. La même recherche est faite par le compilateur (`obc`), la VM C (`obvm`), `ob2c` et la VM en Oberon (`VM.Mod`). Contenu actuel : `MathLib` (math + `SumArr` sur tableau ouvert), `Strings` (chaînes 0X-terminées : `Len/Equal/Compare/Append/Insert/IntToStr/StrToInt`), demo dans `bootstrap/examples/StringsDemo.Mod`.
+Si seul `M.Mod` est trouvé, il est compilé à la volée en `M.obc` à côté du source. La même recherche est faite par le compilateur (`obc`), la VM C (`obvm`), `ob2c` et la VM en Oberon (`VM.Mod`). Contenu actuel : `MathLib` (math + `SumArr` sur tableau ouvert), `Strings` (chaînes 0X-terminées : `Len/Equal/Compare/Append/Insert/IntToStr/StrToInt/StrToReal` + recherche `Pos/Contains`, extraction `Sub`, `Trim/LTrim/RTrim`, casse `Upper/Lower/EqualNoCase`, `Replace/Delete`, `CharToStr` — voir `docs/modules/Strings.md`), démos dans `bootstrap/examples/StringsDemo.Mod` et `SDemo2.Mod`.
 
 ## Exemples (`bootstrap/examples/`)
 
