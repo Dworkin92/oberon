@@ -643,3 +643,16 @@ Ajouté : `Pos` (-1 si absent), `Contains`, `Sub(s, from, len, VAR dst)`, `LTrim
 `Delete(s, from, len)` (= Replace avec ""), `StrToReal` (signe, fraction, exposant e/E borné à 400),
 `CharToStr`. Convention inchangée : `ARRAY OF CHAR` 0X-terminé, `VAR dst` tronqué proprement.
 Exemple `examples/SDemo2.Mod` dans TESTS_LIST. OC byte-identique sur lib/Strings.Mod et SDemo2.
+
+## 12/12/2026 (soir 7) — install C:\Local\Tools\Oberon + fix auto-détection OBERON_HOME dans VM.Mod/OC.Mod
+
+Installation propre dans C:\Local\Tools\Oberon (bin/ = 6 exes + liboberon.dll + sqlite3.dll,
+lib/ = liboberon.dll/.dll.a + tous les .Mod/.obc de lib/ et selfhost, include/ = *.h,
+docs/ = *.md, setenv.cmd corrigé). Testée avec env -i (aucune variable) depuis un répertoire
+quelconque : obc/obvm/obdis/ob2c/OC/VM démarrent, OC.exe compile SDemo3 byte-identique,
+VM.exe et VM.Mod (via obvm) l'exécutent — OBERON_HOME est auto-déduit du chemin de l'exe.
+
+Deux bugs trouvés au passage dans l'auto-détection (VM.Mod OberonHome + OC.Mod OberonHome) :
+le séparateur final était conservé (home = "...\bin\\") -> EndsWithBin échouait -> $home/lib
+jamais ajouté. Fix: DEC(i) avant la copie. Et OC.Mod EndsWithBin n'acceptait que '/' (pas '\').
+Tests: 531/531.

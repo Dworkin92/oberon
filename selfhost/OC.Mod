@@ -3266,7 +3266,7 @@ PROCEDURE EndsWithBin(VAR s: ARRAY OF CHAR): BOOLEAN;
 VAR n: INTEGER;
 BEGIN
   n := StrLenA(s);
-  RETURN (n >= 4) & (s[n-4] = '/') & (CAP(s[n-3]) = 'B') & (CAP(s[n-2]) = 'I') & (CAP(s[n-1]) = 'N')
+  RETURN (n >= 4) & ((s[n-4] = CHR(47)) OR (s[n-4] = CHR(92))) & (CAP(s[n-3]) = 'B') & (CAP(s[n-2]) = 'I') & (CAP(s[n-1]) = 'N')
 END EndsWithBin;
 
 PROCEDURE OberonHome();
@@ -3279,6 +3279,7 @@ BEGIN
   WHILE (i > 0) & (ex[i-1] # '/') & (ex[i-1] # '\') DO DEC(i) END;
   IF i = 0 THEN home[0] := '.'; home[1] := 0X
   ELSE
+    DEC(i);   (* 12/12: strip trailing sep before EndsWithBin *)
     k := 0;
     WHILE k < i DO home[k] := ex[k]; INC(k) END;
     home[k] := 0X;

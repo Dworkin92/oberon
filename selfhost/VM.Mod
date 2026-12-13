@@ -876,6 +876,7 @@ BEGIN
   i := n; WHILE (i > 0) & (ex[i-1] # CHR(47)) & (ex[i-1] # CHR(92)) DO DEC(i) END;
   IF i = 0 THEN home[0] := CHR(46); home[1] := 0X       (* pas de sep -> "." *)
   ELSE
+    DEC(i);   (* 12/12: ne PAS inclure le séparateur final (sinon EndsWithBin échoue) *)
     k := 0; WHILE k < i DO home[k] := ex[k]; INC(k) END; home[k] := 0X;
     IF EndsWithBin(home) THEN home[k-4] := 0X END        (* strip /bin *)
   END
