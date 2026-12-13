@@ -97,4 +97,181 @@ BEGIN
   RETURN FALSE
 END StrToInt;
 
+
+(* first occurrence of pat in s; -1 if absent; empty pat -> 0 *)
+PROCEDURE Pos*(pat, s: ARRAY OF CHAR): INTEGER;
+VAR i, j, np, ns: INTEGER; found: BOOLEAN;
+BEGIN
+  np := Len(pat); ns := Len(s);
+  IF np = 0 THEN RETURN 0 END;
+  i := 0;
+  WHILE i + np <= ns DO
+    j := 0; found := TRUE;
+    WHILE (j < np) & found DO
+      IF s[i + j] # pat[j] THEN found := FALSE END;
+      INC(j)
+    END;
+    IF found THEN RETURN i END;
+    INC(i)
+  END;
+  RETURN -1
+END Pos;
+
+PROCEDURE Contains*(pat, s: ARRAY OF CHAR): BOOLEAN;
+BEGIN
+  RETURN Pos(pat, s) >= 0
+END Contains;
+
+(* extract len chars of s starting at from into dst (clamped, 0X-terminated) *)
+PROCEDURE Sub*(s: ARRAY OF CHAR; from, len: INTEGER; VAR dst: ARRAY OF CHAR);
+VAR i, n, cap: INTEGER;
+BEGIN
+  n := Len(s); cap := LEN(dst, 0);
+  IF from < 0 THEN from := 0 END;
+  IF from > n THEN from := n END;
+  IF len < 0 THEN len := 0 END;
+  i := 0;
+  WHILE (i < len) & (from + i < n) & (i < cap - 1) DO
+    dst[i] := s[from + i]; INC(i)
+  END;
+  dst[i] := 0X
+END Sub;
+
+PROCEDURE IsSpace(c: CHAR): BOOLEAN;
+BEGIN
+  RETURN (c = ' ') OR (c = 9X) OR (c = 0DX) OR (c = 0AX)
+END IsSpace;
+
+PROCEDURE LTrim*(VAR s: ARRAY OF CHAR);
+VAR i, j: INTEGER;
+BEGIN
+  i := 0;
+  WHILE (i < LEN(s, 0)) & (s[i] # 0X) & IsSpace(s[i]) DO INC(i) END;
+  j := 0;
+  WHILE (i < LEN(s, 0)) & (s[i] # 0X) DO s[j] := s[i]; INC(i); INC(j) END;
+  s[j] := 0X
+END LTrim;
+
+PROCEDURE RTrim*(VAR s: ARRAY OF CHAR);
+VAR n: INTEGER;
+BEGIN
+  n := Len(s);
+  WHILE (n > 0) & IsSpace(s[n - 1]) DO DEC(n) END;
+  IF n < LEN(s, 0) THEN s[n] := 0X END
+END RTrim;
+
+PROCEDURE Trim*(VAR s: ARRAY OF CHAR);
+BEGIN
+  LTrim(s); RTrim(s)
+END Trim;
+
+PROCEDURE UpCh(c: CHAR): CHAR;
+BEGIN
+  IF (c >= 'a') & (c <= 'z') THEN RETURN CHR(ORD(c) - 32) END;
+  RETURN c
+END UpCh;
+
+PROCEDURE LoCh(c: CHAR): CHAR;
+BEGIN
+  IF (c >= 'A') & (c <= 'Z') THEN RETURN CHR(ORD(c) + 32) END;
+  RETURN c
+END LoCh;
+
+PROCEDURE Upper*(VAR s: ARRAY OF CHAR);
+VAR i, n: INTEGER;
+BEGIN
+  n := Len(s); i := 0;
+  WHILE i < n DO s[i] := UpCh(s[i]); INC(i) END
+END Upper;
+
+PROCEDURE Lower*(VAR s: ARRAY OF CHAR);
+VAR i, n: INTEGER;
+BEGIN
+  n := Len(s); i := 0;
+  WHILE i < n DO s[i] := LoCh(s[i]); INC(i) END
+END Lower;
+
+PROCEDURE EqualNoCase*(a, b: ARRAY OF CHAR): BOOLEAN;
+VAR i: INTEGER;
+BEGIN
+  i := 0;
+  WHILE (UpCh(a[i]) = UpCh(b[i])) & (a[i] # 0X) DO INC(i) END;
+  RETURN UpCh(a[i]) = UpCh(b[i])
+END EqualNoCase;
+
+(* replace the range [from, from+len) of s by repl (clamped to dst capacity) *)
+PROCEDURE Replace*(VAR s: ARRAY OF CHAR; from, len: INTEGER; repl: ARRAY OF CHAR);
+VAR i, j, n, cap, rl, delta: INTEGER;
+BEGIN
+  cap := LEN(s, 0); n := Len(s); rl := Len(repl);
+  IF from < 0 THEN from := 0 END;
+  IF from > n THEN from := n END;
+  IF len < 0 THEN len := 0 END;
+  IF from + len > n THEN len := n - from END;
+  delta := rl - len;
+  IF delta > 0 THEN (* shift tail right, dropping what overflows *)
+    i := n;
+    WHILE i >= from + len DO
+      j := i + delta;
+      IF j <= cap - 1 THEN s[j] := s[i] END;
+      DEC(i)
+    END
+  ELSIF delta < 0 THEN (* shift tail left, terminator included *)
+    i := from + len;
+    WHILE i <= n DO s[i + delta] := s[i]; INC(i) END
+  END;
+  j := 0;
+  WHILE (j < rl) & (from + j <= cap - 1) DO s[from + j] := repl[j]; INC(j) END;
+  n := n + delta;
+  IF n > cap - 1 THEN n := cap - 1 END;
+  IF n < 0 THEN n := 0 END;
+  s[n] := 0X
+END Replace;
+
+(* delete the range [from, from+len) of s *)
+PROCEDURE Delete*(VAR s: ARRAY OF CHAR; from, len: INTEGER);
+BEGIN
+  Replace(s, from, len, "")
+END Delete;
+
+(* parse a REAL: [-]digits[.digits][(e|E)[-]digits]; FALSE on bad input *)
+PROCEDURE StrToReal*(s: ARRAY OF CHAR; VAR x: REAL): BOOLEAN;
+VAR i, n, e: INTEGER; neg, eneg, any, edig: BOOLEAN; v, p: REAL;
+BEGIN
+  i := 0; n := Len(s); v := 0.0; any := FALSE; neg := FALSE;
+  IF (i < n) & ((s[i] = '-') OR (s[i] = '+')) THEN neg := s[i] = '-'; INC(i) END;
+  WHILE (i < n) & (s[i] >= '0') & (s[i] <= '9') DO
+    v := v * 10.0 + (ORD(s[i]) - ORD('0')); any := TRUE; INC(i)
+  END;
+  IF (i < n) & (s[i] = '.') THEN
+    INC(i); p := 0.1;
+    WHILE (i < n) & (s[i] >= '0') & (s[i] <= '9') DO
+      v := v + (ORD(s[i]) - ORD('0')) * p; p := p / 10.0; any := TRUE; INC(i)
+    END
+  END;
+  IF ~any THEN RETURN FALSE END;
+  IF (i < n) & ((s[i] = 'e') OR (s[i] = 'E')) THEN
+    INC(i); eneg := FALSE; edig := FALSE; e := 0;
+    IF (i < n) & ((s[i] = '-') OR (s[i] = '+')) THEN eneg := s[i] = '-'; INC(i) END;
+    WHILE (i < n) & (s[i] >= '0') & (s[i] <= '9') DO
+      e := e * 10 + (ORD(s[i]) - ORD('0')); edig := TRUE; INC(i)
+    END;
+    IF ~edig THEN RETURN FALSE END;
+    IF e > 400 THEN e := 400 END;
+    WHILE e > 0 DO
+      IF eneg THEN v := v / 10.0 ELSE v := v * 10.0 END;
+      DEC(e)
+    END
+  END;
+  IF i < n THEN RETURN FALSE END;
+  IF neg THEN v := -v END;
+  x := v; RETURN TRUE
+END StrToReal;
+
+PROCEDURE CharToStr*(c: CHAR; VAR dst: ARRAY OF CHAR);
+BEGIN
+  IF LEN(dst, 0) >= 1 THEN dst[0] := c END;
+  IF LEN(dst, 0) >= 2 THEN dst[1] := 0X END
+END CharToStr;
+
 END Strings.

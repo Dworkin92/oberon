@@ -1,0 +1,12 @@
+trim=[Hello World]
+pos=6
+pos-miss=-1
+contains=1
+sub=[World]
+up=OBERON
+lo=oberon
+nocase=1
+repl=abXYef
+del=aef
+s2r=-125 ok=1
+c2s=Z

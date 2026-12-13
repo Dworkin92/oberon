@@ -635,3 +635,11 @@ types « INTEGER INTEGER », et « v stands for a variable, x and n for expressi
   Corrigé dans parser.c et OC.Mod : `INC(v, n)` accepte toute expression INTEGER
   (codegen: DUP LOAD_AT <expr> IADD/ISUB STORE_AT). Exemple `examples/XInc.Mod`
   (INC(i, step) avec step variable -> 15, DEC(i, step) -> 10, etc.). OC byte-identique.
+
+## 12/12/2026 (soir 5) — lib/Strings.Mod : P0+P1 (recherche, extraction, trim, casse, replace/delete, conversions)
+
+Ajouté : `Pos` (-1 si absent), `Contains`, `Sub(s, from, len, VAR dst)`, `LTrim`/`RTrim`/`Trim`
+(espace/tab/CR/LF), `Upper`/`Lower` (ASCII), `EqualNoCase`, `Replace(s, from, len, repl)`,
+`Delete(s, from, len)` (= Replace avec ""), `StrToReal` (signe, fraction, exposant e/E borné à 400),
+`CharToStr`. Convention inchangée : `ARRAY OF CHAR` 0X-terminé, `VAR dst` tronqué proprement.
+Exemple `examples/SDemo2.Mod` dans TESTS_LIST. OC byte-identique sur lib/Strings.Mod et SDemo2.

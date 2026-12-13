@@ -13,6 +13,16 @@
 | `Strings.Insert(VAR dst: ARRAY OF CHAR; pos: INTEGER; src: ARRAY OF CHAR)` | insère à `pos` |
 | `Strings.IntToStr(x: INTEGER; VAR dst: ARRAY OF CHAR)` | conversion entier → chaîne |
 | `Strings.StrToInt(s: ARRAY OF CHAR; VAR x: INTEGER): BOOLEAN` | conversion chaîne → entier, FALSE si invalide |
+| `Strings.StrToReal(s: ARRAY OF CHAR; VAR x: REAL): BOOLEAN` | conversion REAL (`-12.5e1` accepté), FALSE si invalide |
+| `Strings.Pos(pat, s: ARRAY OF CHAR): INTEGER` | 1ère occurrence de `pat` dans `s`, -1 si absent (pat vide → 0) |
+| `Strings.Contains(pat, s: ARRAY OF CHAR): BOOLEAN` | `Pos(pat, s) >= 0` |
+| `Strings.Sub(s: ARRAY OF CHAR; from, len: INTEGER; VAR dst: ARRAY OF CHAR)` | extrait `len` caractères de `s` depuis `from` (borné, 0X final) |
+| `Strings.LTrim` / `RTrim` / `Trim(VAR s: ARRAY OF CHAR)` | supprime les espaces (espace, tab, CR, LF) à gauche / droite / les deux |
+| `Strings.Upper` / `Lower(VAR s: ARRAY OF CHAR)` | conversion de casse ASCII de toute la chaîne |
+| `Strings.EqualNoCase(a, b: ARRAY OF CHAR): BOOLEAN` | égalité de contenu insensible à la casse |
+| `Strings.Replace(VAR s: ARRAY OF CHAR; from, len: INTEGER; repl: ARRAY OF CHAR)` | remplace la plage `[from, from+len)` par `repl` |
+| `Strings.Delete(VAR s: ARRAY OF CHAR; from, len: INTEGER)` | supprime la plage `[from, from+len)` |
+| `Strings.CharToStr(c: CHAR; VAR dst: ARRAY OF CHAR)` | `dst` = chaîne d'un seul caractère |
 
 ## Chausses-trappes
 
@@ -35,3 +45,8 @@ END StringsDemo.
 ```
 
 Exemple complet : `bootstrap/examples/StringsDemo.Mod`.
+
+## Exemple (P0+P1)
+
+`bootstrap/examples/SDemo2.Mod` : `Trim`, `Pos`, `Contains`, `Sub`, `Upper`/`Lower`,
+`EqualNoCase`, `Replace`, `Delete`, `StrToReal`, `CharToStr` — validé sur les 8 phases.
