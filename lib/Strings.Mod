@@ -1,4 +1,5 @@
 MODULE Strings;
+IMPORT Lists, SYSTEM;
 (* String helpers on 0X-terminated char arrays (open array params).
    Convention: every string is an ARRAY OF CHAR terminated by 0X. *)
 
@@ -273,5 +274,45 @@ BEGIN
   IF LEN(dst, 0) >= 1 THEN dst[0] := c END;
   IF LEN(dst, 0) >= 2 THEN dst[1] := 0X END
 END CharToStr;
+
+
+TYPE StrRef* = POINTER TO ARRAY OF CHAR;   (* élément de liste renvoyé par Split *)
+
+(* split s on sep: returns a Lists.List of StrRef (heap copies of the parts) *)
+PROCEDURE Split*(s: ARRAY OF CHAR; sep: CHAR): Lists.List;
+VAR l: Lists.List; i, j, n, start: INTEGER; p: StrRef;
+BEGIN
+  l := Lists.New();
+  n := Len(s); i := 0; start := 0;
+  WHILE i <= n DO
+    IF (i = n) OR (s[i] = sep) THEN
+      NEW(p, i - start + 1);
+      j := 0;
+      WHILE j < i - start DO p^[j] := s[start + j]; INC(j) END;
+      p^[j] := 0X;
+      Lists.Append(l, p);
+      start := i + 1
+    END;
+    INC(i)
+  END;
+  RETURN l
+END Split;
+
+(* join the StrRef parts of a list with sep between them, into dst (clamped) *)
+PROCEDURE Join*(parts: Lists.List; sep: CHAR; VAR dst: ARRAY OF CHAR);
+VAR i, n, k, j, cap: INTEGER; v: ANY; p: StrRef;
+BEGIN
+  cap := LEN(dst, 0); n := Lists.Length(parts); i := 0; k := 0;
+  WHILE i < n DO
+    IF Lists.Get(parts, i, v) THEN
+      p := SYSTEM.VAL(StrRef, v);
+      j := 0;
+      WHILE (p^[j] # 0X) & (k < cap - 1) DO dst[k] := p^[j]; INC(k); INC(j) END
+    END;
+    IF (i < n - 1) & (k < cap - 1) THEN dst[k] := sep; INC(k) END;
+    INC(i)
+  END;
+  dst[k] := 0X
+END Join;
 
 END Strings.

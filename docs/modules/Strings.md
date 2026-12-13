@@ -23,6 +23,10 @@
 | `Strings.Replace(VAR s: ARRAY OF CHAR; from, len: INTEGER; repl: ARRAY OF CHAR)` | remplace la plage `[from, from+len)` par `repl` |
 | `Strings.Delete(VAR s: ARRAY OF CHAR; from, len: INTEGER)` | supprime la plage `[from, from+len)` |
 | `Strings.CharToStr(c: CHAR; VAR dst: ARRAY OF CHAR)` | `dst` = chaîne d'un seul caractère |
+| `Strings.Split(s: ARRAY OF CHAR; sep: CHAR): Lists.List` | découpe `s` sur `sep` → liste de `Strings.StrRef` (copies heap, `POINTER TO ARRAY OF CHAR` stockées en `ANY`) ; parties vides conservées |
+| `Strings.Join(parts: Lists.List; sep: CHAR; VAR dst: ARRAY OF CHAR)` | joint les `StrRef` de la liste avec `sep` entre elles, dans `dst` (tronqué proprement) |
+
+`Split`/`Join` s'appuient sur `lib/Lists.Mod` (`ANY`). Lire une part : `Lists.Get(l, i, v); p := SYSTEM.VAL(Strings.StrRef, v);` puis `p^[j]` caractère par caractère (piège : `p^` n'est pas passable directement en argument).
 
 ## Chausses-trappes
 
@@ -50,3 +54,4 @@ Exemple complet : `bootstrap/examples/StringsDemo.Mod`.
 
 `bootstrap/examples/SDemo2.Mod` : `Trim`, `Pos`, `Contains`, `Sub`, `Upper`/`Lower`,
 `EqualNoCase`, `Replace`, `Delete`, `StrToReal`, `CharToStr` — validé sur les 8 phases.
+`bootstrap/examples/SDemo3.Mod` : `Split`/`Join` (via `Lists`) — validé sur les 8 phases.
