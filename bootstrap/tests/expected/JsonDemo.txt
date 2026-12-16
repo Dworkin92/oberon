@@ -1,0 +1,8 @@
+kind=5
+name=Oberon
+version=7
+stable=true
+tags=3 first=vm
+missing=nil
+out={"name":"Oberon","version":7,"stable":true,"tags":["vm","compiler","selfhost"],"pi":3.5,"nothing":null}
+bad=nil

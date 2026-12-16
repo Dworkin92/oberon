@@ -26,6 +26,10 @@ Un fichier par module. Convention :
 |---|---|---|
 | `Lists` | [Lists.md](Lists.md) | listes chaînées génériques (cellules `ANY`) |
 | `HashMap` | [HashMap.md](HashMap.md) | table de hachage clé/valeur générique |
+| `DLists` | [DLists.md](DLists.md) | listes doublement chaînées (ANY), parcours avant/arrière |
+| `Stack` | [Stack.md](Stack.md) | pile LIFO (ANY) |
+| `Queue` | [Queue.md](Queue.md) | file FIFO (ANY) |
+| `Json` | [Json.md](Json.md) | parseur/sérialiseur JSON minimal (pur Oberon) |
 | `BigSet` | [BigSet.md](BigSet.md) | ensembles d'entiers de taille quelconque (> 31) |
 | `Strings` | [Strings.md](Strings.md) | chaînes : longueur, comparaison, concaténation, conversions |
 | `MathLib` | [MathLib.md](MathLib.md) | arithmétique (exemple d'import/export) |

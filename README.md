@@ -99,7 +99,7 @@ La structure du projet est la suivante :
                             + modules lib/ et selfhost/ précompilés (.Mod/.obc)
      include/               headers publics pour compiler le C généré (-Ibuild/include)
      gen/ obj/              C généré (OC/VM) et .o intermédiaires
-   lib/                     bibliothèque de modules réutilisables (MathLib, Strings, Sqlite, Xdr, ...)
+   lib/                     bibliothèque de modules réutilisables (MathLib, Strings, Lists, DLists, Stack, Queue, HashMap, BigSet, Json, Sqlite, Xdr, ...)
    bootstrap/               stage-0 : la chaîne d'outils 100 % C (sources uniquement)
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]
                             + ffi_glue.c (FFI SYSTEM ids 80–95 : LOADLIB/SYMBOL/CALLC/...)
