@@ -1,0 +1,8 @@
+index code=1 i=10
+finally interne
+externe code=7
+corps
+finally externe
+interne 1 -> raise 2
+dehors code=2
+fin

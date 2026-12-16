@@ -11,7 +11,9 @@
 #endif
 
 /* ---------- main loop ---------- */
-void vmRun(VM *vm) {
+/* volatile: rtRaise longjmps back to the setjmp below; a non-volatile parameter
+   could live in a register clobbered between setjmp and longjmp (16/12). */
+void vmRun(VM * volatile vm) {
 
 #ifdef OB_COMPUTED_GOTO
   /* computed-goto dispatch table (GCC &&label extension): one indirect jump per opcode
@@ -112,9 +114,15 @@ void vmRun(VM *vm) {
     [OP_IMIN] = &&L_OP_IMIN, [OP_IMAX] = &&L_OP_IMAX,
     [OP_LMIN] = &&L_OP_LMIN, [OP_LMAX] = &&L_OP_LMAX,
     [OP_FMIN] = &&L_OP_FMIN, [OP_FMAX] = &&L_OP_FMAX,
+    [OP_TRY] = &&L_OP_TRY, [OP_POPH] = &&L_OP_POPH,
+    [OP_RAISE] = &&L_OP_RAISE, [OP_ENDFIN] = &&L_OP_ENDFIN,
   };
 #endif
   rtEnterBody(vm);
+
+  /* 16/12: rtRaise (exceptions) longjmps here after restoring fp/sp/pc;
+     the dispatch loop then re-reads the frame state. */
+  if (setjmp(vm->resumeJmp) != 0) { /* resumed after a caught raise */ }
 
   while (vm->running && vm->fp > 0) {
     Frame *fr = &vm->frames[vm->fp - 1];
@@ -179,14 +187,14 @@ void vmRun(VM *vm) {
       case OP_IMUL: OPLABEL(OP_IMUL) { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a * (int32_t)b)); break; }
       case OP_IDIV: OPLABEL(OP_IDIV) {
         Cell b = pop(vm), a = pop(vm);
-        if (b == 0) vmRuntimeError(vm, "division by zero");
+        if (b == 0) vmRuntimeErrorC(vm, EX_DIVZERO, "division by zero");
         Cell q, r; idivmod(a, b, &q, &r);
         push(vm, q);
         break;
       }
       case OP_IMOD: OPLABEL(OP_IMOD) {
         Cell b = pop(vm), a = pop(vm);
-        if (b == 0) vmRuntimeError(vm, "division by zero");
+        if (b == 0) vmRuntimeErrorC(vm, EX_DIVZERO, "division by zero");
         Cell q, r; idivmod(a, b, &q, &r);
         push(vm, r);
         break;
@@ -231,7 +239,7 @@ void vmRun(VM *vm) {
       case OP_SET_INTER: OPLABEL(OP_SET_INTER) { Cell b = pop(vm), a = pop(vm); push(vm, (a & b) & 0xFFFFFFFFLL); break; }
       case OP_SET_MEMBER: OPLABEL(OP_SET_MEMBER) {
         Cell s = pop(vm), x = pop(vm);
-        if (x < 0 || x > 31) vmRuntimeError(vm, "set element out of range");
+        if (x < 0 || x > 31) vmRuntimeErrorC(vm, EX_INDEX, "set element out of range");
         push(vm, (s >> x) & 1);
         break;
       }
@@ -354,13 +362,13 @@ void vmRun(VM *vm) {
       case OP_ELEM_ADDR: OPLABEL(OP_ELEM_ADDR) {
         Cell acc = pop(vm);
         Cell ref = pop(vm);
-        if (ref == 0) vmRuntimeError(vm, "nil pointer dereference");
+        if (ref == 0) vmRuntimeErrorC(vm, EX_NIL, "nil pointer dereference");
         int r = HEAP_IDX(ref);
         Cell tag = vm->heap[r];
         if (tag >= 0) vmRuntimeError(vm, "indexing non-array");
         int ndim = (int)-tag;
         Cell total = vm->heap[r + ndim + 1];
-        if (acc < 0 || acc >= total) vmRuntimeError(vm, "index out of range");
+        if (acc < 0 || acc >= total) vmRuntimeErrorC(vm, EX_INDEX, "index out of range");
         push(vm, MK_HEAP_ADDR(r + ndim + 3 + acc));
         break;
       }
@@ -369,7 +377,7 @@ void vmRun(VM *vm) {
                ((uint32_t)code[pc+2] << 16) | ((uint32_t)code[pc+3] << 24);
         pc += 4;
         Cell ref = pop(vm);
-        if (ref == 0) vmRuntimeError(vm, "LEN of nil");
+        if (ref == 0) vmRuntimeErrorC(vm, EX_NIL, "LEN of nil");
         int r = HEAP_IDX(ref);
         Cell tag = vm->heap[r];
         if (tag >= 0) vmRuntimeError(vm, "LEN of non-array");
@@ -395,7 +403,7 @@ void vmRun(VM *vm) {
           }
         }
         if (op == OP_CHECKTYPE) {
-          if (!ok) vmRuntimeError(vm, "type guard failed");
+          if (!ok) vmRuntimeErrorC(vm, EX_TYPE, "type guard failed");
           push(vm, ref); /* guard keeps the reference on the stack */
         } else {
           push(vm, ok);
@@ -415,7 +423,7 @@ void vmRun(VM *vm) {
       case OP_COPY_STR: OPLABEL(OP_COPY_STR) {
         Cell dstRef = pop(vm);
         Cell srcRef = pop(vm);
-        if (srcRef == 0 || dstRef == 0) vmRuntimeError(vm, "COPY with nil array");
+        if (srcRef == 0 || dstRef == 0) vmRuntimeErrorC(vm, EX_NIL, "COPY with nil array");
         int sr = HEAP_IDX(srcRef), dr = HEAP_IDX(dstRef);
         int snd = (int)-vm->heap[sr];
         int dnd = (int)-vm->heap[dr];
@@ -440,14 +448,14 @@ void vmRun(VM *vm) {
       case OP_LMUL: OPLABEL(OP_LMUL) { Cell b = pop(vm), a = pop(vm); push(vm, a * b); break; }
       case OP_LDIV: OPLABEL(OP_LDIV) {
         Cell b = pop(vm), a = pop(vm);
-        if (b == 0) vmRuntimeError(vm, "division by zero");
+        if (b == 0) vmRuntimeErrorC(vm, EX_DIVZERO, "division by zero");
         Cell q, r; idivmod(a, b, &q, &r);
         push(vm, q);
         break;
       }
       case OP_LMOD: OPLABEL(OP_LMOD) {
         Cell b = pop(vm), a = pop(vm);
-        if (b == 0) vmRuntimeError(vm, "division by zero");
+        if (b == 0) vmRuntimeErrorC(vm, EX_DIVZERO, "division by zero");
         Cell q, r; idivmod(a, b, &q, &r);
         push(vm, r);
         break;
@@ -488,6 +496,31 @@ void vmRun(VM *vm) {
         break;
       }
       case OP_NOP: OPLABEL(OP_NOP) break;
+      case OP_TRY: OPLABEL(OP_TRY) {
+        u32a = (uint32_t)code[pc] | ((uint32_t)code[pc+1] << 8) |
+               ((uint32_t)code[pc+2] << 16) | ((uint32_t)code[pc+3] << 24);
+        u32b = (uint32_t)code[pc+4] | ((uint32_t)code[pc+5] << 8) |
+               ((uint32_t)code[pc+6] << 16) | ((uint32_t)code[pc+7] << 24);
+        pc += 8;
+        rtPushH(vm, (int)u32a, (int)u32b, NULL);
+        break;
+      }
+      case OP_POPH: OPLABEL(OP_POPH)
+        rtPopH(vm);
+        break;
+      case OP_RAISE: OPLABEL(OP_RAISE) {
+        Cell e = pop(vm);
+        rtRaise(vm, e);   /* always longjmps (resumeJmp or obJmp) */
+        break;
+      }
+      case OP_ENDFIN: OPLABEL(OP_ENDFIN) {
+        if (vm->hasPending) {
+          Cell e = vm->pendingExc;
+          vm->hasPending = 0;
+          rtRaise(vm, e); /* re-raise after FINALLY */
+        }
+        break;
+      }
       default: OPLABEL(DEFAULT)
         vmRuntimeError(vm, "bad opcode");
     }

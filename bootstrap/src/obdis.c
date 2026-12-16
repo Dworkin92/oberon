@@ -29,14 +29,15 @@ static const char *opName(int op) {
     "LLT", "LLE", "LGT", "LGE", "LEQ", "LNE", "L2I",
     "JUMPTABLE",
     "DISPOSE",
-    "PROCVAL", "CALLP", "IMIN", "IMAX", "LMIN", "LMAX", "FMIN", "FMAX", "NEW_DYN"
+    "PROCVAL", "CALLP", "IMIN", "IMAX", "LMIN", "LMAX", "FMIN", "FMAX", "NEW_DYN",
+    "TRY", "POPH", "RAISE", "ENDFIN"
   };
   if (op >= 0 && op < OP_COUNT) return names[op];
   return "?";
 }
 
 /* operand signature per opcode */
-enum { A_NONE, A_U32, A_F64, A_I64, A_LOCAL, A_GLOBAL, A_JMP, A_CALL, A_PROC2, A_TYPEOP, A_TABLE };
+enum { A_NONE, A_U32, A_F64, A_I64, A_LOCAL, A_GLOBAL, A_JMP, A_CALL, A_PROC2, A_TYPEOP, A_TABLE, A_2U32 };
 static int argKind(int op) {
   switch (op) {
     case OP_CONST_I: case OP_CONST_S: case OP_LEN: case OP_COPY: return A_U32;
@@ -49,6 +50,7 @@ static int argKind(int op) {
     case OP_PROCVAL: return A_CALL; /* u32 lmod, u32 proc, u32 steps */
     case OP_NEW: case OP_NEW_DYN: case OP_ALLOC_ARRAY: case OP_ISTYPE: case OP_CHECKTYPE: case OP_DISPOSE: return A_TYPEOP;
     case OP_JUMPTABLE: return A_TABLE;
+    case OP_TRY: return A_2U32; /* u32 catchPc, u32 finPc */
     default: return A_NONE;
   }
 }
@@ -100,6 +102,11 @@ static void disasmProc(LoadedModule *lm, LProc *p, FILE *out) {
         break;
       }
       case A_JMP: fprintf(out, "-> %u", ru32(p->code, &pc)); break;
+      case A_2U32: {
+        uint32_t a = ru32(p->code, &pc), b = ru32(p->code, &pc);
+        fprintf(out, "catch->%u fin->%u", a, b);
+        break;
+      }
       case A_CALL: {
         uint32_t m = ru32(p->code, &pc), pr = ru32(p->code, &pc), st = ru32(p->code, &pc);
         fprintf(out, "mod=%u proc=%u steps=%u", m, pr, st);

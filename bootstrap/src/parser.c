@@ -108,6 +108,19 @@ static Type *parseTerm(void);
 static Type *parseFactor(void);
 static void parseStatements(void);
 static void parseStatement(void);
+
+/* 16/12: exceptions — stack of CATCH variable offsets (for bare RAISE = re-raise) */
+static int catchOffs[64];
+static int nCatch = 0;
+static int isExprStart(void) {
+  switch (sym) {
+    case S_IDENT: case S_INT: case S_REAL: case S_CHAR: case S_STRING:
+    case S_LPAREN: case S_MINUS: case S_PLUS: case S_TILDE: case S_NIL:
+      return 1;
+    default:
+      return 0;
+  }
+}
 static int isEndSym(void);
 static Type *parseDesignator(int mode, Obj *o, int mod);
 static Obj *readFirstIdent(int *mod);
@@ -1126,7 +1139,7 @@ static Type *parseDesignator(int mode, Obj *o, int mod) {
       else emit32(OP_CONST_I, (uint32_t)(int32_t)o->cval);
       return t;
     case CL_VAR:
-      if (o->level == 0) {
+      if (o->level == 0 && !o->forceLocal) {
         if (mode == M_VAL) {
           if (t->kind == TK_RECORD) { emitGlobalOp(OP_ADDR_GLOBAL, mod, o->offset); st = 1; }
           else { emitGlobalOp(OP_LOAD_GLOBAL, mod, o->offset); st = 0; }
@@ -2334,6 +2347,67 @@ static void parseStatement(void) {
       while (nWithShadows > shBase) scopeStack[scopeTop] = withShadows[--nWithShadows]->next;
       return;
     }
+    case S_TRY: {
+      /* TRY stmts [CATCH e DO stmts] [FINALLY stmts] END  (ext, 16/12)
+         layout:
+           OP_TRY Lcatch Lfin
+           body  OP_POPH  JMP Lfin
+         Lcatch: STORE_LOCAL e  catchBody  OP_POPH
+         Lfin:   finBody  OP_ENDFIN
+         (a raise unwinds to Lcatch with the exception on the stack, or to
+          Lfin with a pending re-raise when there is no CATCH) */
+      nextSym();
+      emit(OP_TRY);
+      int catchPos = here(); bufU32(&curProc->code, 0);
+      int finPos = here(); bufU32(&curProc->code, 0);
+      parseStatements();
+      emit(OP_POPH);
+      int jmpFin = emitJump(OP_JMP);
+      patch32(catchPos, (uint32_t)here()); /* Lcatch */
+      if (sym == S_CATCH) {
+        nextSym();
+        char en[64];
+        readIdent(en);
+        int coff = curProc->nlocals++;
+        Obj *eo = newObj(en, CL_VAR);
+        eo->type = typeAny; eo->forceLocal = 1;
+        eo->level = curLevel;
+        eo->offset = coff;
+        Obj *savedScope = scopeStack[scopeTop];
+        insertObj(eo);
+        if (nCatch < 64) catchOffs[nCatch++] = coff;
+        emit32(OP_STORE_LOCAL, (uint32_t)coff); /* exception value -> e */
+        expect(S_DO);
+        parseStatements();
+        nCatch--;
+        scopeStack[scopeTop] = savedScope;
+        emit(OP_POPH);
+      } else {
+        patch32(catchPos, 0); /* no CATCH: catchPc = 0 */
+      }
+      int lfin = here();
+      patch32(finPos, (uint32_t)lfin);
+      patch32(jmpFin, (uint32_t)lfin);
+      if (sym == S_FINALLY) { nextSym(); parseStatements(); }
+      emit(OP_ENDFIN);
+      expect(S_END);
+      return;
+    }
+    case S_RAISE: {
+      nextSym();
+      if (isExprStart()) {
+        Type *t = parseExpression();
+        if (t->kind == TK_ARRAY || t->kind == TK_RECORD || t->kind == TK_PROC)
+          obError(line, "RAISE needs a one-cell value (INTEGER, LONGINT, REAL, BOOLEAN, CHAR, SET, string, pointer, ANY)");
+        emit(OP_RAISE);
+      } else if (nCatch > 0) {
+        emit32(OP_LOAD_LOCAL, (uint32_t)catchOffs[nCatch - 1]); /* re-raise current exception */
+        emit(OP_RAISE);
+      } else {
+        obError(line, "RAISE without expression is only allowed inside CATCH");
+      }
+      return;
+    }
     case S_RETURN:
       nextSym();
       if (curProc->hasResult) {
@@ -2358,7 +2432,7 @@ static void parseStatement(void) {
 
 static int isEndSym(void) {
   return sym == S_END || sym == S_ELSE || sym == S_ELSIF || sym == S_UNTIL ||
-         sym == S_PIPE || sym == S_EOF;
+         sym == S_PIPE || sym == S_EOF || sym == S_CATCH || sym == S_FINALLY;
 }
 
 static void parseStatements(void) {

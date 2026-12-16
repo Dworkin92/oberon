@@ -27,6 +27,16 @@ typedef struct {
   int cref;   /* OP_CALLP closure: heap ref of the closure object (for write-back), else 0 */
 } Frame;
 
+/* 16/12: exception handler (TRY...CATCH...FINALLY). jb is used only by
+   generated C code (ob2c): rtRaise longjmps to it. The interpreter (vm.c)
+   pushes handlers with jb = NULL and rtRaise restores fp/pc and longjmps to
+   vm->resumeJmp instead. */
+typedef struct {
+  int catchPc, finPc;   /* bytecode offsets in the owning proc; 0 = absent */
+  int sp, fp;           /* saved value-stack pointer and frame pointer */
+  jmp_buf *jb;          /* native (generated C) target, NULL in the interpreter */
+} Handler;
+
 typedef struct {
   VMMod **mods;
   int nmods, capmods;
@@ -43,6 +53,13 @@ typedef struct {
   long gcNext;           /* GC (10/12): seuil de déclenchement — prochain GC auto quand heapUsed >= gcNext (= 2*vivant + 1024 après chaque GC) */
   int running;
   int haltCode;
+  Handler *handlers;     /* 16/12: TRY handler stack */
+  int htop, hcap;
+  Cell pendingExc;       /* exception awaiting re-raise after FINALLY (OP_ENDFIN) */
+  int hasPending;
+  int raiseVal;           /* native mode: 1 = enter CATCH, 2 = run FINALLY then re-raise */
+  jmp_buf resumeJmp;     /* interpreter: rtRaise longjmps here to resume the dispatch loop */
+  char lastErrMsg[256];   /* message of the last runtime error (for uncaught report) */
 } VM;
 
 /* loader / driver */
@@ -95,6 +112,11 @@ void rtCallP(VM *vm, Cell pv);                     /* OP_CALLP: indirect call th
 Cell rtLeaveFrame(VM *vm);                          /* OP_RET: pop frame (+ captured frames), push result */
 void idivmod(Cell a, Cell b, Cell *q, Cell *r);
 void vmRuntimeError(VM *vm, const char *msg);
+void vmRuntimeErrorC(VM *vm, int code, const char *msg); /* runtime error -> exception with code */
+void rtPushH(VM *vm, int catchPc, int finPc, jmp_buf *jb); /* OP_TRY */
+void rtPopH(VM *vm);                                          /* OP_POPH */
+void rtRaise(VM *vm, Cell exc);                              /* OP_RAISE / OP_ENDFIN re-raise */
+void rtInitHandlers(VM *vm);
 void callBuiltin(VM *vm, int id, int base, int nparams);
 int ffiBuiltin(VM *vm, int id, Cell *arg, int base); /* src/ffi_glue.c, ids 80..89 (FFI: CALLC/LOADLIB/SYMBOL/...) */
 int builtinNparams(int id);

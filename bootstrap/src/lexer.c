@@ -33,7 +33,7 @@ static struct { const char *kw; int s; } kwtab[] = {
   {"RECORD", S_RECORD}, {"REPEAT", S_REPEAT}, {"RETURN", S_RETURN},
   {"THEN", S_THEN}, {"TO", S_TO}, {"TYPE", S_TYPE}, {"UNTIL", S_UNTIL},
   {"VAR", S_VAR}, {"WHILE", S_WHILE}, {"WITH", S_WITH},
-  {"FORWARD", S_FORWARD}, {NULL, 0}
+  {"FORWARD", S_FORWARD}, {"TRY", S_TRY}, {"CATCH", S_CATCH}, {"FINALLY", S_FINALLY}, {"RAISE", S_RAISE}, {NULL, 0}
 };
 
 static int kwLookup(const char *s) {
@@ -252,6 +252,11 @@ const char *symName(int s) {
     ".", "..", ",", ":", ";", "(", ")", "[", "]", "^", "{", "}"
   };
   if (s >= 0 && s <= S_RBRACE) return names[s];
+  if (s == S_FORWARD) return "FORWARD";
+  if (s == S_TRY) return "TRY";
+  if (s == S_CATCH) return "CATCH";
+  if (s == S_FINALLY) return "FINALLY";
+  if (s == S_RAISE) return "RAISE";
   return "?";
 }
 

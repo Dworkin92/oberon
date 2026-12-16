@@ -172,6 +172,20 @@ comme extension chez nous.
 
 Détails : `TODO.md` (cases à cocher) · `journal.md` (faits, datés) · `docs/AUTOHEBERGEMENT.md` (vision) · `docs/VM.md` (la VM) · `docs/MEMOIRE.md` (la mémoire).
 
+## 16/12 (soir 2) — exceptions `TRY/CATCH/FINALLY` + `RAISE` (ext) dans les 3 strates
+
+Mots-clés `TRY CATCH FINALLY RAISE` (S_*=66..69) ; opcodes `OP_TRY=97 (catchPc,finPc), OP_POPH=98,
+OP_RAISE=99, OP_ENDFIN=100` ; codes `EX_*` (ob.h) miroirs dans `lib/Exceptions.Mod`.
+Runtime C : pile `Handler{catchPc,finPc,sp,fp,jb}` + `rtRaise` (longjmp `resumeJmp` interpréteur /
+`*jb` C généré — un `setjmp` par site TRY dans ob2c/OC -c) ; erreurs runtime → `vmRuntimeErrorC`
+(code) ; **`vmRun(VM * volatile vm)` obligatoire** (longjmp) ; GC : `pendingExc` racine ;
+rtLeaveFrame dépile les handlers du frame. **parser.c/OC.Mod** : layout
+`OP_TRY Lc Lf; body; POPH; JMP Lf; Lc: STORE_LOCAL e; catch; POPH; Lf: fin; ENDFIN`, byte-identique
+vérifié ; piège : variable CATCH dans le body du module = **local de frame**, pas global
+(flag `forceLocal` sur Obj). **VM.Mod** : `RtRaise` retourne normalement → flag `raised` +
+`raiseSp` restauré dans la boucle principale, `RETURN` après chaque `RtError` dans les handlers ;
+F_* fusions décalés à 101..127. Exemples `TryRaise`/`TryCatch` dans TESTS_LIST (toutes phases).
+
 ## 16/12 — outils en Oberon pur (`tools/`) : obdoc + obfmt
 
 `tools/obdoc.Mod` (`obdoc <M.Mod>` → markdown de l'API exportée sur stdout) et

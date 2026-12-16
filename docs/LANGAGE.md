@@ -177,6 +177,9 @@ Statement = [ Designator ( ":=" Expression | [ "(" [ ExprList ] ")" ] )  (* appe
            | "REPEAT" StatementSequence "UNTIL" Expression
            | "FOR" ident ":=" Expression "TO" Expression [ "BY" ConstExpr ] "DO" StatementSequence "END"
            | "WITH" Guard { "," Guard } "DO" StatementSequence "END"   (* ext *)
+           | "TRY" StatementSequence [ "CATCH" ident "DO" StatementSequence ]
+             [ "FINALLY" StatementSequence ] "END"                    (* ext, 16/12 *)
+           | "RAISE" [ Expression ]                                     (* ext, 16/12 *)
            | "RETURN" [ Expression ] ] .
 Guard = ident ":" QualType .   (* la variable doit être POINTER TO Record ; le type de garde
                                   doit être le pointé ou une extension ; check runtime (CHECKTYPE) *)
@@ -195,6 +198,20 @@ Label = ConstExpr [ ".." ConstExpr ] | QualType   (* CASE de type si le sélecte
 - `FOR` : variable de contrôle `INTEGER`, `LONGINT` **(ext)** ou `CHAR` ; `BY` = constante non nulle
   (négative = boucle descendante). La borne `TO` est évaluée une fois.
 - `RETURN expr` uniquement dans une procédure fonction.
+- **`TRY … [CATCH e DO …] [FINALLY …] END` et `RAISE [expr]` (ext, 16/12)** — exceptions :
+  - `RAISE expr` lève la valeur `expr` (une cellule : `INTEGER`, `LONGINT`, chaîne, pointeur, `ANY`…)
+    et dépile les appels jusqu'au `CATCH` le plus proche ; `RAISE` seul dans un `CATCH` = re-raise.
+  - `CATCH e DO … END` lie `e` (type `ANY`) à la valeur levée — lire le code avec
+    `SYSTEM.VAL(INTEGER, e)`. Au moins une des deux clauses `CATCH`/`FINALLY` est requise.
+  - `FINALLY … END` s'exécute **toujours** (chemin normal, exception rattrapée ou propagée).
+  - Les **erreurs runtime** (index hors limites, déréf NIL, division par zéro, type guard…)
+    lèvent automatiquement une exception avec un code de `lib/Exceptions.Mod` :
+    `Index=1, Nil=2, DivZero=3, Case=4, IO=5, Assert=6, Type=7` (et `User=100`+ pour `RAISE`).
+    Non rattrapée, une exception termine le programme comme l'ancienne erreur runtime
+    (`runtime error: …` / `uncaught exception: …`, code de sortie 1). `HALT(n)` reste non interceptable.
+  - Exemples : `examples/TryRaise.Mod`, `examples/TryCatch.Mod`. Implémenté dans les 3 strates
+    (VM C, `VM.Mod`, natif C via `setjmp` par site `TRY`) ; opcodes `OP_TRY=97` (u32 catchPc, u32 finPc),
+    `OP_POPH=98`, `OP_RAISE=99`, `OP_ENDFIN=100`.
 
 ## 5. Procédures prédéfinies
 
@@ -378,7 +395,7 @@ le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances
 - **Identificateurs** : lettre ou `_`, puis lettres/chiffres/`_` ; max 63 caractères significatifs.
 - **Mots-clés** (majuscules, réservés) : `ARRAY BEGIN BY CASE CONST DIV DO ELSE ELSIF END
   FOR IF IMPORT IN IS MOD MODULE NIL OF OR POINTER PROCEDURE RECORD REPEAT RETURN THEN
-  TO TYPE UNTIL VAR WHILE WITH`.
+  TO TYPE UNTIL VAR WHILE WITH` + **(ext 16/12)** `TRY CATCH FINALLY RAISE`.
 - `HALT`, `TRUE`, `FALSE`, `ABS`... sont des **identificateurs prédéfinis**, pas des mots-clés.
 
 ## 8. Extensions au Oberon-07 strict (récapitulatif)
@@ -402,6 +419,8 @@ le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances
 12. **Casts bit-à-bit (ext)** : `PROCV(x: LONGINT): PROCEDURE()` et `PROCC(p: PROCEDURE()): LONGINT` — identités sans code émis, utiles pour stocker des valeurs procédurales dans des `ARRAY OF LONGINT` (threaded code de `VM.Mod`).
 13. **Module `Net` (sockets TCP/UDP, ext)** : voir section 6 ci-dessus ; codec XDR pur Oberon dans `lib/Xdr.Mod`. Fonctionne dans les 3 strates (VM C, `VM.Mod`, natif transpilé C) et sous Windows/Linux (Winsock vs BSD).
 14. **Type `ANY` (ext 09/12)** : cellule 64 bits générique — accepte toute valeur à l'assignation/param, se lit typée via `SYSTEM.VAL(T, v)`, `ANY = ANY` compare les cellules, tracée par le GC comme un pointeur (TK_ANY=13). Base des conteneurs génériques `lib/Lists.Mod` (listes chaînées) et `lib/HashMap.Mod` (hash map clé/valeur, hash/eq fournis par l'utilisateur, `StrHash`/`StrEq` pour les chaînes).
+15. **Exceptions `TRY/CATCH/FINALLY` + `RAISE` (ext 16/12)** : voir section 4. Les erreurs runtime
+    lèvent des exceptions codées (`lib/Exceptions.Mod`) rattrapables ; `HALT(n)` reste non interceptable.
 
 ## 9. Limitations connues (v1)
 

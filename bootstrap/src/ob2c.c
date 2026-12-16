@@ -45,6 +45,8 @@ static int operandLen(int op) {
       return 12;
     case OP_PROCVAL:
       return 12;
+    case OP_TRY:
+      return 8; /* u32 catchPc, u32 finPc */
     default:
       return 0;
   }
@@ -89,6 +91,11 @@ static void emitProc(int gid, int pidx, LProc *lp) {
         uint32_t t = rd32(c, &pc);
         if (t < (uint32_t)n) isT[t] = 1;
       }
+    } else if (op == OP_TRY) {
+      uint32_t t1 = rd32(c, &pc);
+      uint32_t t2 = rd32(c, &pc);
+      if (t1 < (uint32_t)n) isT[t1] = 1;
+      if (t2 < (uint32_t)n) isT[t2] = 1;
     } else pc += operandLen(op);
   }
   E("static void f%d_%d(VM *vm) {\n", gid, pidx);
@@ -148,10 +155,10 @@ static void emitProc(int gid, int pidx, LProc *lp) {
       case OP_ISUB: E("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a - (int32_t)b)); }\n"); break;
       case OP_IMUL: E("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a * (int32_t)b)); }\n"); break;
       case OP_IDIV:
-        E("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, \"division by zero\"); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }\n");
+        E("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeErrorC(vm, EX_DIVZERO, \"division by zero\"); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }\n");
         break;
       case OP_IMOD:
-        E("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, \"division by zero\"); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }\n");
+        E("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeErrorC(vm, EX_DIVZERO, \"division by zero\"); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }\n");
         break;
       case OP_INEG: E("  { Cell a = pop(vm); push(vm, (Cell)(int32_t)(-(int32_t)a)); }\n"); break;
       case OP_IABS: E("  { Cell a = pop(vm); int32_t v = (int32_t)a; push(vm, v < 0 ? (Cell)(-v) : a); }\n"); break;
@@ -192,7 +199,7 @@ static void emitProc(int gid, int pidx, LProc *lp) {
       case OP_SET_DIFF:   E("  { Cell b = pop(vm), a = pop(vm); push(vm, (a & ~b) & 0xFFFFFFFFLL); }\n"); break;
       case OP_SET_INTER:  E("  { Cell b = pop(vm), a = pop(vm); push(vm, (a & b) & 0xFFFFFFFFLL); }\n"); break;
       case OP_SET_MEMBER:
-        E("  { Cell s = pop(vm), x = pop(vm); if (x < 0 || x > 31) vmRuntimeError(vm, \"set element out of range\"); push(vm, (s >> x) & 1); }\n");
+        E("  { Cell s = pop(vm), x = pop(vm); if (x < 0 || x > 31) vmRuntimeErrorC(vm, EX_INDEX, \"set element out of range\"); push(vm, (s >> x) & 1); }\n");
         break;
       case OP_SHL: E("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((uint32_t)(int32_t)a << (b & 31))); }\n"); break;
       case OP_SHR: E("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((uint32_t)(int32_t)a >> (b & 31))); }\n"); break;
@@ -286,17 +293,17 @@ static void emitProc(int gid, int pidx, LProc *lp) {
       }
       case OP_ELEM_ADDR:
         E("  { Cell acc = pop(vm); Cell ref = pop(vm);\n"
-          "    if (ref == 0) vmRuntimeError(vm, \"nil pointer dereference\");\n"
+          "    if (ref == 0) vmRuntimeErrorC(vm, EX_NIL, \"nil pointer dereference\");\n"
           "    int r = HEAP_IDX(ref); Cell tag = vm->heap[r];\n"
           "    if (tag >= 0) vmRuntimeError(vm, \"indexing non-array\");\n"
           "    int ndim = (int)-tag; Cell total = vm->heap[r + ndim + 1];\n"
-          "    if (acc < 0 || acc >= total) vmRuntimeError(vm, \"index out of range\");\n"
+          "    if (acc < 0 || acc >= total) vmRuntimeErrorC(vm, EX_INDEX, \"index out of range\");\n"
           "    push(vm, MK_HEAP_ADDR(r + ndim + 3 + acc)); }\n");
         break;
       case OP_LEN: {
         a = rd32(c, &pc);
         E("  { uint32_t d = %uu; Cell ref = pop(vm);\n"
-          "    if (ref == 0) vmRuntimeError(vm, \"LEN of nil\");\n"
+          "    if (ref == 0) vmRuntimeErrorC(vm, EX_NIL, \"LEN of nil\");\n"
           "    int r = HEAP_IDX(ref); Cell tag = vm->heap[r];\n"
           "    if (tag >= 0) vmRuntimeError(vm, \"LEN of non-array\");\n"
           "    int ndim = (int)-tag;\n"
@@ -312,7 +319,7 @@ static void emitProc(int gid, int pidx, LProc *lp) {
           "    if (ref != 0) { int t = (int)vm->heap[HEAP_IDX(ref)];\n"
           "      while (t > 0) { if (t == tag) { ok = 1; break; } t = vmTagBase[t]; } }\n", lmod, a);
         if (op == OP_CHECKTYPE)
-          E("    if (!ok) vmRuntimeError(vm, \"type guard failed\"); push(vm, ref); }\n");
+          E("    if (!ok) vmRuntimeErrorC(vm, EX_TYPE, \"type guard failed\"); push(vm, ref); }\n");
         else
           E("    push(vm, ok); }\n");
         break;
@@ -325,7 +332,7 @@ static void emitProc(int gid, int pidx, LProc *lp) {
       }
       case OP_COPY_STR:
         E("  { Cell dstRef = pop(vm); Cell srcRef = pop(vm);\n"
-          "    if (srcRef == 0 || dstRef == 0) vmRuntimeError(vm, \"COPY with nil array\");\n"
+          "    if (srcRef == 0 || dstRef == 0) vmRuntimeErrorC(vm, EX_NIL, \"COPY with nil array\");\n"
           "    int sr = HEAP_IDX(srcRef), dr = HEAP_IDX(dstRef);\n"
           "    int snd = (int)-vm->heap[sr]; int dnd = (int)-vm->heap[dr];\n"
           "    int stot = (int)vm->heap[sr + snd + 1]; int dtot = (int)vm->heap[dr + dnd + 1];\n"
@@ -338,10 +345,10 @@ static void emitProc(int gid, int pidx, LProc *lp) {
       case OP_LSUB: E("  { Cell b = pop(vm), a = pop(vm); push(vm, a - b); }\n"); break;
       case OP_LMUL: E("  { Cell b = pop(vm), a = pop(vm); push(vm, a * b); }\n"); break;
       case OP_LDIV:
-        E("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, \"division by zero\"); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }\n");
+        E("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeErrorC(vm, EX_DIVZERO, \"division by zero\"); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }\n");
         break;
       case OP_LMOD:
-        E("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, \"division by zero\"); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }\n");
+        E("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeErrorC(vm, EX_DIVZERO, \"division by zero\"); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }\n");
         break;
       case OP_LNEG: E("  { Cell a = pop(vm); push(vm, -a); }\n"); break;
       case OP_LABS: E("  { Cell a = pop(vm); push(vm, a < 0 ? -a : a); }\n"); break;
@@ -365,6 +372,30 @@ static void emitProc(int gid, int pidx, LProc *lp) {
         E("      default: goto L%u; } }\n", def);
         break;
       }
+      case OP_TRY: {
+        a = rd32(c, &pc); b = rd32(c, &pc);
+        /* native exceptions: one setjmp per TRY site; rtRaise longjmps to it.
+           raiseVal 1 = enter CATCH (exception in vm->pendingExc), 2 = run FINALLY. */
+        E("  { jmp_buf jb; Handler h;\n"
+          "    h.catchPc = %u; h.finPc = %u; h.jb = &jb;\n"
+          "    rtPushH(vm, %u, %u, &jb);\n"
+          "    if (setjmp(jb) != 0) {\n"
+          "      fr = &vm->frames[vm->fp - 1]; cur = vm->mods[fr->mod];\n"
+          "      if (vm->raiseVal == 1) { rtPushH(vm, 0, %u, &jb); push(vm, vm->pendingExc); vm->hasPending = 0; goto L%u; }\n"
+          "      else goto L%u;\n"
+          "    }\n"
+          "  }\n", a, b, a, b, b, a, b);
+        break;
+      }
+      case OP_POPH:
+        E("  rtPopH(vm);\n");
+        break;
+      case OP_RAISE:
+        E("  rtRaise(vm, pop(vm));\n  return; /* rtRaise always longjmps */\n");
+        break;
+      case OP_ENDFIN:
+        E("  if (vm->hasPending) { Cell e = vm->pendingExc; vm->hasPending = 0; rtRaise(vm, e); }\n");
+        break;
       case OP_DUP:   E("  push(vm, peek(vm));\n"); break;
       case OP_DROP:  E("  pop(vm);\n"); break;
       case OP_SWAP:  E("  { Cell b = pop(vm), a = pop(vm); push(vm, b); push(vm, a); }\n"); break;

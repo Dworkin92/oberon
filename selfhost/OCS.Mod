@@ -20,6 +20,7 @@ CONST
   S_COLON* = 56; S_SEMI* = 57; S_LPAREN* = 58; S_RPAREN* = 59; S_LBRACK* = 60;
   S_RBRACK* = 61; S_CARET* = 62; S_LBRACE* = 63; S_RBRACE* = 64;
   S_FORWARD* = 65;
+  S_TRY* = 66; S_CATCH* = 67; S_FINALLY* = 68; S_RAISE* = 69;  (* 16/12: exceptions (ext) *)
 
 TYPE
   Token* = RECORD
@@ -178,6 +179,10 @@ BEGIN
   ELSIF Eq(s, "WHILE") THEN RETURN S_WHILE
   ELSIF Eq(s, "WITH") THEN RETURN S_WITH
   ELSIF Eq(s, "FORWARD") THEN RETURN S_FORWARD
+  ELSIF Eq(s, "TRY") THEN RETURN S_TRY
+  ELSIF Eq(s, "CATCH") THEN RETURN S_CATCH
+  ELSIF Eq(s, "FINALLY") THEN RETURN S_FINALLY
+  ELSIF Eq(s, "RAISE") THEN RETURN S_RAISE
   END;
   RETURN S_IDENT
 END KwLookup;
@@ -445,7 +450,12 @@ BEGIN
       | S_CARET: CopyStr("^", raw, 256)
       | S_LBRACE: CopyStr("{", raw, 256)
       | S_RBRACE: CopyStr("}", raw, 256)
-      ELSE CopyStr("FORWARD", raw, 256)
+      | S_FORWARD: CopyStr("FORWARD", raw, 256)
+      | S_TRY: CopyStr("TRY", raw, 256)
+      | S_CATCH: CopyStr("CATCH", raw, 256)
+      | S_FINALLY: CopyStr("FINALLY", raw, 256)
+      | S_RAISE: CopyStr("RAISE", raw, 256)
+      ELSE CopyStr("?", raw, 256)
       END
     END;
     RecordTok(hist[histCount MOD 8]);
@@ -506,6 +516,10 @@ BEGIN
   | S_WHILE: CopyStr("WHILE", out, 256)
   | S_WITH: CopyStr("WITH", out, 256)
   | S_FORWARD: CopyStr("FORWARD", out, 256)
+  | S_TRY: CopyStr("TRY", out, 256)
+  | S_CATCH: CopyStr("CATCH", out, 256)
+  | S_FINALLY: CopyStr("FINALLY", out, 256)
+  | S_RAISE: CopyStr("RAISE", out, 256)
   | S_ASSIGN: CopyStr(":=", out, 256)
   | S_PLUS: CopyStr("+", out, 256)
   | S_MINUS: CopyStr("-", out, 256)

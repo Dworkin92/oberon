@@ -39,21 +39,23 @@ CONST
   OP_PROCVAL = 88; OP_CALLP = 89;
   OP_IMIN = 90; OP_IMAX = 91; OP_LMIN = 92; OP_LMAX = 93; OP_FMIN = 94; OP_FMAX = 95;
   OP_NEW_DYN = 96;  (* NEW(p, n): u8 mod, u32 typeidx; pop n — pointer to open array *)
-  OP_COUNT = 97;
+  OP_TRY = 97; OP_POPH = 98; OP_RAISE = 99; OP_ENDFIN = 100;  (* 16/12: exceptions *)
+  OP_COUNT = 101;
 
   (* fused (load-time peephole) handler ids: internal to threaded code, never in .obc;
      a fused sequence occupies exactly the byte length of the original sequence,
      so jump targets keep their offsets. Layout: [handler][original bytes i+1..] *)
-  F_LL_BIN = 100; F_LC_BIN = 101; F_STK_L_BIN = 102; F_LL_BIN_ST = 103;
-  F_INC_L = 104; F_MOV_LL = 105; F_GG_BIN = 106; F_GC_BIN = 107;
-  F_STK_G_BIN = 108; F_GG_BIN_GST = 109; F_INC_G = 110; F_MOV_GG = 111;
+  (* 16/12: +4 car OP_TRY..OP_ENDFIN occupent 97..100 *)
+  F_LL_BIN = 101; F_LC_BIN = 102; F_STK_L_BIN = 103; F_LL_BIN_ST = 104;
+  F_INC_L = 105; F_MOV_LL = 106; F_GG_BIN = 107; F_GC_BIN = 108;
+  F_STK_G_BIN = 109; F_GG_BIN_GST = 110; F_INC_G = 111; F_MOV_GG = 112;
   (* 10/12: nouvelles fusions (profilage OBERON_PROFILE=1) *)
-  F_ELEM_LD = 112; F_ELEM_C_ST = 113; F_ELEM_L_ST = 114;   (* ELEM_ADDR+LOAD_AT / +CONST_I+STORE_AT / +LOAD_LOCAL+STORE_AT *)
-  F_LD_TOA_CADD = 115;                                      (* LOAD_AT+TO_ADDR+CONST_I+AADD : adresse champ via pointeur *)
-  F_TOA_ADD = 116; F_TOA_ADD_LD = 117;                      (* TO_ADDR+AADD / +LOAD_AT *)
-  F_AG_C_ST = 118; F_AG_NEW_ST = 119;                        (* ADDR_GLOBAL+CONST_I+STORE_AT / +NEW+STORE_AT *)
-  F_CI_BIN = 120; F_SWAP_CBIN = 121;                         (* CONST_I+binop / SWAP+binop commutatif *)
-  F_PTRF_G_ST = 122; F_PTRF_C_ST = 123;                     (* LD+TOA+CONST+AADD + (LOAD_GLOBAL|CONST_I) + STORE_AT : champ := valeur *)
+  F_ELEM_LD = 113; F_ELEM_C_ST = 114; F_ELEM_L_ST = 115;   (* ELEM_ADDR+LOAD_AT / +CONST_I+STORE_AT / +LOAD_LOCAL+STORE_AT *)
+  F_LD_TOA_CADD = 116;                                      (* LOAD_AT+TO_ADDR+CONST_I+AADD : adresse champ via pointeur *)
+  F_TOA_ADD = 117; F_TOA_ADD_LD = 118;                      (* TO_ADDR+AADD / +LOAD_AT *)
+  F_AG_C_ST = 119; F_AG_NEW_ST = 120;                       (* ADDR_GLOBAL+CONST_I+STORE_AT / +NEW+STORE_AT *)
+  F_CI_BIN = 121; F_SWAP_CBIN = 122;                         (* CONST_I+binop / SWAP+binop commutatif *)
+  F_PTRF_G_ST = 123; F_PTRF_C_ST = 124;                     (* LD+TOA+CONST+AADD + (LOAD_GLOBAL|CONST_I) + STORE_AT : champ := valeur *)
   MAXHAND = 128;
 
   TAG_PROC = 3;                       (* top byte of a procedure-value cell *)
@@ -155,6 +157,9 @@ VAR
 (* ---------- errors ---------- *)
 TYPE Handler = PROCEDURE();
 VAR handlers: ARRAY MAXHAND OF Handler;
+VAR htop: INTEGER; hCatch, hFin, hSp, hFp: ARRAY 256 OF INTEGER;  (* 16/12: pile de handlers TRY *)
+VAR pendingExc: LONGINT; hasPending: BOOLEAN;                   (* re-raise en attente apres FINALLY *)
+VAR raised: BOOLEAN; raiseSp: INTEGER;                           (* 16/12: RtRaise a restaure l'etat guest *)
 VAR tgt: ARRAY CODESIZE OF BOOLEAN;   (* jump-target map of the proc being translated *)
 VAR fuseId, fuseLen, cs: INTEGER;
 VAR profOn: BOOLEAN; opid: IntArr; profCount: ARRAY MAXHAND OF LONGINT;  (* 10/12: profilage par opcode (OBERON_PROFILE=1) *)
@@ -173,6 +178,7 @@ BEGIN
   | OP_LOAD_GLOBAL, OP_STORE_GLOBAL, OP_ADDR_GLOBAL, OP_NEW, OP_NEW_DYN, OP_ALLOC_ARRAY,
     OP_ISTYPE, OP_CHECKTYPE, OP_DISPOSE: RETURN 5
   | OP_CALL, OP_PROCVAL: RETURN 12
+  | OP_TRY: RETURN 8   (* 16/12: u32 catchPc, u32 finPc *)
   ELSE RETURN 0
   END
 END OpLen;
@@ -207,6 +213,39 @@ END;
 
 PROCEDURE Pop(): LONGINT;
 BEGIN DEC(sp); RETURN stack[sp] END;
+
+(* ---------- 16/12: exceptions (TRY/CATCH/FINALLY/RAISE) ---------- *)
+PROCEDURE RtRaise(exc: LONGINT);
+VAR cp, fn: INTEGER;
+BEGIN
+  raised := TRUE;
+  IF htop <= 0 THEN
+    (* non rattrapee : comportement fatal classique *)
+    IF msgbuf[0] # 0X THEN Out.String("runtime error: "); Out.String(msgbuf)
+    ELSE Out.String("uncaught exception: "); Out.Long(exc, 0) END;
+    Out.Ln; running := FALSE; haltCode := 1; raiseSp := sp; RETURN
+  END;
+  DEC(htop);
+  sp := hSp[htop]; fp := hFp[htop]; cp := hCatch[htop]; fn := hFin[htop];
+  IF cp # 0 THEN
+    (* protege le corps CATCH avec son FINALLY *)
+    IF htop < 255 THEN hCatch[htop] := 0; hFin[htop] := fn; hSp[htop] := sp; hFp[htop] := fp; INC(htop) END;
+    Push(exc);
+    pc := cp; fpc[fp-1] := cp
+  ELSE
+    pendingExc := exc; hasPending := TRUE;
+    pc := fn; fpc[fp-1] := fn
+  END;
+  raiseSp := sp
+END RtRaise;
+
+PROCEDURE RtError(code: INTEGER; m: ARRAY OF CHAR);  (* erreur runtime -> exception avec code *)
+VAR k: INTEGER;
+BEGIN
+  k := 0; WHILE (m[k] # 0X) & (k < 255) DO msgbuf[k] := m[k]; INC(k) END;
+  msgbuf[k] := 0X;
+  RtRaise(code)
+END RtError;
 
 (* sign-extend / wrap a LONGINT to a 32-bit integer value (as a LONGINT cell) *)
 PROCEDURE ToI32(x: LONGINT): LONGINT;
@@ -396,6 +435,7 @@ BEGIN
   i := 0; WHILE i < heapUsed DO gcmark[i] := 0; INC(i) END;
   gcwN := 0;
   i := 0; WHILE i < sp DO GcMark1(stack[i]); INC(i) END;                    (* value stack *)
+  IF hasPending THEN GcMark1(pendingExc) END;                                  (* 16/12: exception en attente *)
   i := 0; WHILE i < fp DO GcMark1(fcref[i]); INC(i) END;                     (* closure refs *)
   i := 0; WHILE i < globalsUsed DO GcMark1(globals[i]); INC(i) END;           (* guest globals *)
   i := 0; WHILE i < 256 DO GcMark1(scratch[i]); INC(i) END;                  (* closure scratch *)
@@ -628,6 +668,12 @@ BEGIN
         IF (t2 >= 0) & (t2 < clen) THEN tgt[t2] := TRUE END
       END;
       q := q + 13 + 4*n2
+    ELSIF o2 = OP_TRY THEN
+      t2 := SYSTEM.L2I(FB32(c+q+1));
+      IF (t2 >= 0) & (t2 < clen) THEN tgt[t2] := TRUE END;
+      t2 := SYSTEM.L2I(FB32(c+q+5));
+      IF (t2 >= 0) & (t2 < clen) THEN tgt[t2] := TRUE END;
+      q := q + 9
     ELSE
       q := q + 1 + OpLen(o2)
     END
@@ -1352,7 +1398,7 @@ BEGIN
   | 95: stack[base] := SYSTEM.CALLCA(stack[base], SYSTEM.L2I(stack[base+1]), stack[base+2])  (* FFI CALLCA *)
   | 92: (* BYTECHK(v): range 0..255, value passes through *)
       v := stack[base];
-      IF (v < 0) OR (v > 255) THEN msgbuf := "BYTE value out of range 0..255"; Fatal END;
+      IF (v < 0) OR (v > 255) THEN RtError(1, "BYTE value out of range 0..255"); RETURN END;
       stack[base] := v
   | 93: (* PACK(VAR x: REAL; n: INTEGER): x := x * 2^n (arithmetic, exact) *)
       hr := SYSTEM.BITSREAL(MemRead(stack[base]));
@@ -1508,11 +1554,11 @@ END H_OP_JMP;
 PROCEDURE H_OP_ELEM_ADDR();
 BEGIN
  b := Pop(); a := Pop();
-        IF a = 0 THEN msgbuf := "nil pointer dereference"; Fatal END;
+        IF a = 0 THEN RtError(2, "nil pointer dereference"); RETURN END;
         tg := heap[SYSTEM.L2I(a)];
         IF tg >= 0 THEN msgbuf := "indexing non-array"; Fatal END;
         n := SYSTEM.L2I(-tg); t := heap[SYSTEM.L2I(a) + n + 1];
-        IF (b < 0) OR (b >= t) THEN msgbuf := "index out of range"; Fatal END;
+        IF (b < 0) OR (b >= t) THEN RtError(1, "index out of range"); RETURN END;
         Push(SYSTEM.LSH(2, 56) + a + n + 3 + b)
 END H_OP_ELEM_ADDR;
 
@@ -1598,6 +1644,7 @@ BEGIN
           END
         END;
         fp := fp - 1 - e;
+        WHILE (htop > 0) & (hFp[htop-1] > fp) DO DEC(htop) END;  (* 16/12: drop TRY handlers of the leaving frame *)
         IF fp = 0 THEN running := FALSE
         ELSE IF hres = 1 THEN Push(rv) END
         END
@@ -1687,7 +1734,7 @@ PROCEDURE H_OP_CALLP();
 BEGIN
 
         u := Pop();
-        IF u = 0 THEN msgbuf := "call of NIL procedure"; Fatal END;
+        IF u = 0 THEN RtError(2, "call of NIL procedure"); RETURN END;
         IF SYSTEM.L2I(SYSTEM.LSH(u, -56)) = TAG_PROC THEN
           g := SYSTEM.L2I(SYSTEM.BAND(SYSTEM.LSH(u, -48), 255));
           pidx := SYSTEM.L2I(SYSTEM.BAND(u, MASK32));
@@ -1744,7 +1791,7 @@ END H_OP_ALLOC_ARRAY;
 PROCEDURE H_OP_LEN();
 BEGIN
  u := RD32(cofs+pc); pc := pc+4; a := Pop();
-        IF a = 0 THEN msgbuf := "LEN of nil"; Fatal END;
+        IF a = 0 THEN RtError(2, "LEN of nil"); RETURN END;
         tg := heap[SYSTEM.L2I(a)];
         IF tg >= 0 THEN msgbuf := "LEN of non-array"; Fatal END;
         n := SYSTEM.L2I(-tg);
@@ -1764,7 +1811,7 @@ BEGIN
           END
         END;
         IF op = OP_CHECKTYPE THEN
-          IF ok = 0 THEN msgbuf := "type guard failed"; Fatal END;
+          IF ok = 0 THEN RtError(7, "type guard failed"); RETURN END;
           Push(a)
         ELSE Push(ok)
         END
@@ -1783,7 +1830,7 @@ END H_OP_COPY;
 PROCEDURE H_OP_COPY_STR();
 BEGIN
  a := Pop(); b := Pop(); (* a = dstRef, b = srcRef *)
-        IF (b = 0) OR (a = 0) THEN msgbuf := "COPY with nil array"; Fatal END;
+        IF (b = 0) OR (a = 0) THEN RtError(2, "COPY with nil array"); RETURN END;
         i := SYSTEM.L2I(-heap[SYSTEM.L2I(b)]); n := SYSTEM.L2I(-heap[SYSTEM.L2I(a)]);
         ld := SYSTEM.L2I(heap[SYSTEM.L2I(b) + i + 1]); off := SYSTEM.L2I(heap[SYSTEM.L2I(a) + n + 1]);
         IF ld < off THEN off := ld END;
@@ -1818,13 +1865,13 @@ END H_OP_SHR;
 PROCEDURE H_OP_IDIV();
 BEGIN
  b := Pop(); a := Pop();
-        IF b = 0 THEN msgbuf := "division by zero"; Fatal END; Push(a DIV b)
+        IF b = 0 THEN RtError(3, "division by zero"); RETURN END; Push(a DIV b)
 END H_OP_IDIV;
 
 PROCEDURE H_OP_IMOD();
 BEGIN
  b := Pop(); a := Pop();
-        IF b = 0 THEN msgbuf := "division by zero"; Fatal END; Push(a MOD b)
+        IF b = 0 THEN RtError(3, "division by zero"); RETURN END; Push(a MOD b)
 END H_OP_IMOD;
 
 PROCEDURE H_OP_ILE();
@@ -1980,7 +2027,7 @@ END H_OP_SET_INTER;
 PROCEDURE H_OP_SET_MEMBER();
 BEGIN
  a := Pop(); b := Pop();
-        IF (b < 0) OR (b > 31) THEN msgbuf := "set element out of range"; Fatal END;
+        IF (b < 0) OR (b > 31) THEN RtError(1, "set element out of range"); RETURN END;
         Push(SYSTEM.BAND(SYSTEM.LSH(a, -b), 1))
 END H_OP_SET_MEMBER;
 
@@ -2002,13 +2049,13 @@ END H_OP_LMUL;
 PROCEDURE H_OP_LDIV();
 BEGIN
  b := Pop(); a := Pop();
-        IF b = 0 THEN msgbuf := "division by zero"; Fatal END; Push(a DIV b)
+        IF b = 0 THEN RtError(3, "division by zero"); RETURN END; Push(a DIV b)
 END H_OP_LDIV;
 
 PROCEDURE H_OP_LMOD();
 BEGIN
  b := Pop(); a := Pop();
-        IF b = 0 THEN msgbuf := "division by zero"; Fatal END; Push(a MOD b)
+        IF b = 0 THEN RtError(3, "division by zero"); RETURN END; Push(a MOD b)
 END H_OP_LMOD;
 
 PROCEDURE H_OP_LNEG();
@@ -2118,8 +2165,8 @@ BEGIN
     OP_IADD: RETURN ToI32(a + b)
   | OP_ISUB: RETURN ToI32(a - b)
   | OP_IMUL: RETURN ToI32(a * b)
-  | OP_IDIV: IF b = 0 THEN msgbuf := "division by zero"; Fatal END; RETURN a DIV b
-  | OP_IMOD: IF b = 0 THEN msgbuf := "division by zero"; Fatal END; RETURN a MOD b
+  | OP_IDIV: IF b = 0 THEN RtError(3, "division by zero"); RETURN 0 END; RETURN a DIV b
+  | OP_IMOD: IF b = 0 THEN RtError(3, "division by zero"); RETURN 0 END; RETURN a MOD b
   | OP_ILT: IF a < b THEN RETURN 1 ELSE RETURN 0 END
   | OP_ILE: IF a <= b THEN RETURN 1 ELSE RETURN 0 END
   | OP_IGT: IF a > b THEN RETURN 1 ELSE RETURN 0 END
@@ -2226,11 +2273,11 @@ PROCEDURE H_F_ELEM_LD();  (* ELEM_ADDR; LOAD_AT — len 2 *)
 BEGIN
   pc := pc+1;
   b := Pop(); a := Pop();
-  IF a = 0 THEN msgbuf := "nil pointer dereference"; Fatal END;
+  IF a = 0 THEN RtError(2, "nil pointer dereference"); RETURN END;
   tg := heap[SYSTEM.L2I(a)];
   IF tg >= 0 THEN msgbuf := "indexing non-array"; Fatal END;
   n := SYSTEM.L2I(-tg); t := heap[SYSTEM.L2I(a) + n + 1];
-  IF (b < 0) OR (b >= t) THEN msgbuf := "index out of range"; Fatal END;
+  IF (b < 0) OR (b >= t) THEN RtError(1, "index out of range"); RETURN END;
   Push(MemRead(SYSTEM.LSH(2, 56) + a + n + 3 + b))
 END H_F_ELEM_LD;
 
@@ -2238,11 +2285,11 @@ PROCEDURE H_F_ELEM_C_ST();  (* ELEM_ADDR; CONST_I c; STORE_AT — len 7 *)
 BEGIN
   u := RD32(cofs+pc+1); pc := pc+6;
   b := Pop(); a := Pop();
-  IF a = 0 THEN msgbuf := "nil pointer dereference"; Fatal END;
+  IF a = 0 THEN RtError(2, "nil pointer dereference"); RETURN END;
   tg := heap[SYSTEM.L2I(a)];
   IF tg >= 0 THEN msgbuf := "indexing non-array"; Fatal END;
   n := SYSTEM.L2I(-tg); t := heap[SYSTEM.L2I(a) + n + 1];
-  IF (b < 0) OR (b >= t) THEN msgbuf := "index out of range"; Fatal END;
+  IF (b < 0) OR (b >= t) THEN RtError(1, "index out of range"); RETURN END;
   MemWrite(SYSTEM.LSH(2, 56) + a + n + 3 + b, ToI32(u))
 END H_F_ELEM_C_ST;
 
@@ -2251,11 +2298,11 @@ BEGIN
   u := RD32(cofs+pc+1); pc := pc+6;
   rv := stack[LocalSlot(u)];
   b := Pop(); a := Pop();
-  IF a = 0 THEN msgbuf := "nil pointer dereference"; Fatal END;
+  IF a = 0 THEN RtError(2, "nil pointer dereference"); RETURN END;
   tg := heap[SYSTEM.L2I(a)];
   IF tg >= 0 THEN msgbuf := "indexing non-array"; Fatal END;
   n := SYSTEM.L2I(-tg); t := heap[SYSTEM.L2I(a) + n + 1];
-  IF (b < 0) OR (b >= t) THEN msgbuf := "index out of range"; Fatal END;
+  IF (b < 0) OR (b >= t) THEN RtError(1, "index out of range"); RETURN END;
   MemWrite(SYSTEM.LSH(2, 56) + a + n + 3 + b, rv)
 END H_F_ELEM_L_ST;
 
@@ -2337,8 +2384,36 @@ BEGIN
   Push(IntBin(op, a, b))
 END H_F_SWAP_CBIN;
 
+(* ---------- 16/12: exceptions (TRY/CATCH/FINALLY/RAISE) ---------- *)
+PROCEDURE H_OP_TRY();
+BEGIN
+  hCatch[htop] := SYSTEM.L2I(RD32(cofs+pc));
+  hFin[htop] := SYSTEM.L2I(RD32(cofs+pc+4));
+  hSp[htop] := sp; hFp[htop] := fp; INC(htop); INC(pc, 8)
+END H_OP_TRY;
+
+PROCEDURE H_OP_POPH();
+BEGIN
+  IF htop > 0 THEN DEC(htop) END
+END H_OP_POPH;
+
+PROCEDURE H_OP_RAISE();
+BEGIN
+  RtRaise(Pop())
+END H_OP_RAISE;
+
+PROCEDURE H_OP_ENDFIN();
+VAR pe: LONGINT;
+BEGIN
+  IF hasPending THEN pe := pendingExc; hasPending := FALSE; RtRaise(pe) END
+END H_OP_ENDFIN;
+
 PROCEDURE InitHandlers();
 BEGIN
+  handlers[OP_TRY] := H_OP_TRY;
+  handlers[OP_POPH] := H_OP_POPH;
+  handlers[OP_RAISE] := H_OP_RAISE;
+  handlers[OP_ENDFIN] := H_OP_ENDFIN;
   handlers[OP_LOAD_LOCAL] := H_OP_LOAD_LOCAL;
   handlers[OP_CONST_I] := H_OP_CONST_I;
   handlers[OP_IADD] := H_OP_IADD;
@@ -2491,7 +2566,8 @@ BEGIN
     oldfp := fp;
     IF profOn THEN profCount[opid[cofs + pc]] := profCount[opid[cofs + pc]] + 1 END;   (* 10/12: profilage *)
     h := PROCV(code[cofs + pc]); INC(pc);
-    h()
+    h();
+    IF raised THEN raised := FALSE; sp := raiseSp; oldfp := -1 END  (* 16/12: exception — etat deja restaure par RtRaise *)
   END
 END;
 
@@ -2529,14 +2605,15 @@ BEGIN
   | 86: Out.String("JUMPTABLE") | 87: Out.String("DISPOSE") | 88: Out.String("PROCVAL") | 89: Out.String("CALLP")
   | 90: Out.String("IMIN") | 91: Out.String("IMAX") | 92: Out.String("LMIN") | 93: Out.String("LMAX") | 94: Out.String("FMIN") | 95: Out.String("FMAX")
   | 96: Out.String("NEW_DYN")
-  | 100: Out.String("FUSE LL+BIN+ST") | 101: Out.String("FUSE LL+BIN") | 102: Out.String("FUSE STK+L+BIN") | 103: Out.String("FUSE LL+BIN+ST")
-  | 104: Out.String("FUSE INC_L") | 105: Out.String("FUSE MOV_LL") | 106: Out.String("FUSE GG+BIN") | 107: Out.String("FUSE GC+BIN")
-  | 108: Out.String("FUSE STK+G+BIN") | 109: Out.String("FUSE GG+BIN+GST") | 110: Out.String("FUSE INC_G") | 111: Out.String("FUSE MOV_GG")
-  | 112: Out.String("FUSE ELEM+LOAD") | 113: Out.String("FUSE ELEM+C+ST") | 114: Out.String("FUSE ELEM+L+ST")
-  | 115: Out.String("FUSE LD+TOA+C+ADD") | 116: Out.String("FUSE TOA+ADD") | 117: Out.String("FUSE TOA+ADD+LD")
-  | 118: Out.String("FUSE AG+C+ST") | 119: Out.String("FUSE AG+NEW+ST")
-  | 120: Out.String("FUSE C+BIN") | 121: Out.String("FUSE SWAP+CBIN")
-  | 122: Out.String("FUSE PTRF+G+ST") | 123: Out.String("FUSE PTRF+C+ST")
+  | 97: Out.String("TRY") | 98: Out.String("POPH") | 99: Out.String("RAISE") | 100: Out.String("ENDFIN")
+  | 101: Out.String("FUSE LL+BIN+ST") | 102: Out.String("FUSE LL+BIN") | 103: Out.String("FUSE STK+L+BIN") | 104: Out.String("FUSE LL+BIN+ST")
+  | 105: Out.String("FUSE INC_L") | 106: Out.String("FUSE MOV_LL") | 107: Out.String("FUSE GG+BIN") | 108: Out.String("FUSE GC+BIN")
+  | 109: Out.String("FUSE STK+G+BIN") | 110: Out.String("FUSE GG+BIN+GST") | 111: Out.String("FUSE INC_G") | 112: Out.String("FUSE MOV_GG")
+  | 113: Out.String("FUSE ELEM+LOAD") | 114: Out.String("FUSE ELEM+C+ST") | 115: Out.String("FUSE ELEM+L+ST")
+  | 116: Out.String("FUSE LD+TOA+C+ADD") | 117: Out.String("FUSE TOA+ADD") | 118: Out.String("FUSE TOA+ADD+LD")
+  | 119: Out.String("FUSE AG+C+ST") | 120: Out.String("FUSE AG+NEW+ST")
+  | 121: Out.String("FUSE C+BIN") | 122: Out.String("FUSE SWAP+CBIN")
+  | 123: Out.String("FUSE PTRF+G+ST") | 124: Out.String("FUSE PTRF+C+ST")
   ELSE Out.String("?")
   END
 END OpName;

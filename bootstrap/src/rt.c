@@ -55,7 +55,7 @@ static long refToBuf(VM *vm, Cell ref, char *buf, long max) {
 /* write n bytes from a C buffer into a guest char/byte array (VAR slot address) */
 static void bufToRef(VM *vm, Cell slotAddr, const char *buf, long n) {
   Cell ref = HEAP_IDX(memRead(vm, slotAddr));
-  if (!ref) vmRuntimeError(vm, "array is NIL");
+  if (!ref) vmRuntimeErrorC(vm, EX_NIL, "array is NIL");
   int ndim = (int)-vm->heap[ref];
   int total = (int)vm->heap[ref + ndim + 1];
   int hdr = ndim + 3;
@@ -66,7 +66,7 @@ static void bufToRef(VM *vm, Cell slotAddr, const char *buf, long n) {
 /* write a C string into a guest char array (via its VAR slot address), NUL-terminated, truncated */
 static void strToArray(VM *vm, Cell slotAddr, const char *s) {
   Cell ref = HEAP_IDX(memRead(vm, slotAddr));
-  if (!ref) vmRuntimeError(vm, "string array is NIL");
+  if (!ref) vmRuntimeErrorC(vm, EX_NIL, "string array is NIL");
   int ndim = (int)-vm->heap[ref];
   int total = (int)vm->heap[ref + ndim + 1];
   int hdr = ndim + 3;
@@ -102,14 +102,86 @@ static FILE *fileOf(VM *vm, Cell ref) {
   return fileTab[handle - 1];
 }
 
-void vmRuntimeError(VM *vm, const char *msg) {
-  Frame *f = &vm->frames[vm->fp - 1];
-  VMMod *m = vm->mods[f->mod];
-  fprintf(stderr, "runtime error: %s (in %s.%s, pc=%d)\n",
-          msg, m->lm->name, m->lm->procs[f->proc].name, f->pc);
+void vmRuntimeError(VM *vm, const char *msg) { vmRuntimeErrorC(vm, EX_OTHER, msg); }
+
+/* 16/12: a runtime error becomes a raisable exception (code) when a TRY
+   handler is active; uncaught, it reports exactly like before. */
+void vmRuntimeErrorC(VM *vm, int code, const char *msg) {
+  snprintf(vm->lastErrMsg, sizeof vm->lastErrMsg, "%s", msg);
+  rtRaise(vm, (Cell)(int32_t)code);
+  /* unreachable: rtRaise always longjmps */
   vm->running = 0;
   vm->haltCode = 1;
   longjmp(obJmp, 2);
+}
+
+void rtInitHandlers(VM *vm) {
+  vm->handlers = NULL;
+  vm->htop = 0;
+  vm->hcap = 0;
+  vm->hasPending = 0;
+  vm->pendingExc = 0;
+  vm->raiseVal = 0;
+  vm->lastErrMsg[0] = 0;
+}
+
+void rtPushH(VM *vm, int catchPc, int finPc, jmp_buf *jb) {
+  if (vm->htop >= vm->hcap) {
+    vm->hcap = vm->hcap * 2 + 16;
+    vm->handlers = realloc(vm->handlers, (size_t)vm->hcap * sizeof(Handler));
+  }
+  Handler *h = &vm->handlers[vm->htop++];
+  h->catchPc = catchPc;
+  h->finPc = finPc;
+  h->sp = vm->sp;
+  h->fp = vm->fp;
+  h->jb = jb;
+}
+
+void rtPopH(VM *vm) {
+  if (vm->htop > 0) vm->htop--;
+}
+
+/* Unwind to the innermost TRY handler. Never returns normally:
+   - no handler  -> report + longjmp(obJmp, 2) (classic fatal runtime error)
+   - handler with jb (generated C) -> longjmp(*jb, 1) after saving state in vm
+   - interpreter handler (jb == NULL) -> restore sp/fp/pc and longjmp(resumeJmp) */
+void rtRaise(VM *vm, Cell exc) {
+  if (vm->htop <= 0 || vm->fp <= 0) {
+    Frame *f = &vm->frames[vm->fp - 1];
+    VMMod *m = vm->mods[f->mod];
+    if (vm->lastErrMsg[0])
+      fprintf(stderr, "runtime error: %s (in %s.%s, pc=%d)\n",
+              vm->lastErrMsg, m->lm->name, m->lm->procs[f->proc].name, f->pc);
+    else
+      fprintf(stderr, "uncaught exception: %lld (in %s.%s, pc=%d)\n",
+              (long long)exc, m->lm->name, m->lm->procs[f->proc].name, f->pc);
+    vm->running = 0;
+    vm->haltCode = 1;
+    longjmp(obJmp, 2);
+  }
+  /* copy the handler fields first: rtPushH below may realloc vm->handlers */
+  Handler h = vm->handlers[vm->htop - 1];
+  vm->htop--;
+  vm->sp = h.sp;
+  vm->fp = h.fp;
+  if (h.jb) {
+    vm->pendingExc = exc;
+    vm->hasPending = 1;
+    vm->raiseVal = (h.catchPc != 0) ? 1 : 2;
+    longjmp(*h.jb, 1);
+  }
+  Frame *fr = &vm->frames[vm->fp - 1];
+  if (h.catchPc != 0) {
+    rtPushH(vm, 0, h.finPc, NULL);  /* protect the CATCH body with its FINALLY */
+    push(vm, exc);
+    fr->pc = h.catchPc;
+  } else {
+    vm->pendingExc = exc;
+    vm->hasPending = 1;
+    fr->pc = h.finPc;
+  }
+  longjmp(vm->resumeJmp, 1);
 }
 
 /* ---------- heap ---------- */
@@ -228,6 +300,8 @@ void vmGC(VM *vm) {
     Cell c = vm->stack[i];
     if (c && IS_HEAP_REF(c)) gcMarkObj(vm, HEAP_IDX(c), &wl, &nwl, &cap);
   }
+  if (vm->hasPending && vm->pendingExc && IS_HEAP_REF(vm->pendingExc))  /* 16/12: exception awaiting re-raise */
+    gcMarkObj(vm, HEAP_IDX(vm->pendingExc), &wl, &nwl, &cap);
   for (int i = 0; i < vm->fp; i++)                   /* closure refs (raw) */
     if (vm->frames[i].cref) gcMarkObj(vm, vm->frames[i].cref, &wl, &nwl, &cap);
   for (int m = 0; m < vm->nmods; m++) {              /* globals + string pools */
@@ -413,7 +487,7 @@ Cell rtProcVal(VM *vm, int lmod, int pidx, int steps) {
    Closure (raw heap ref, CLOSURE_TAG): materialize the captured frames on the
    stack (root first), then push the callee frame on top with extra/cref set. */
 void rtCallP(VM *vm, Cell pv) {
-  if (pv == 0) vmRuntimeError(vm, "call of NIL procedure");
+  if (pv == 0) vmRuntimeErrorC(vm, EX_NIL, "call of NIL procedure");
   int g, procIdx, slinkFi, extra = 0, cref = 0, total = 0;
   if (ADDR_TAG(pv) == TAG_PROC) {
     g = PROC_GID(pv); procIdx = PROC_IDX(pv);
@@ -499,6 +573,8 @@ Cell rtLeaveFrame(VM *vm) {
     }
   }
   vm->fp -= 1 + ex;
+  /* 16/12: drop TRY handlers that belonged to the leaving frame(s) */
+  while (vm->htop > 0 && vm->handlers[vm->htop - 1].fp > vm->fp) vm->htop--;
   if (vm->fp <= 0) { vm->fp = 0; vm->running = 0; return rv; }
   if (oldp->hasResult) push(vm, rv);
   return rv;
@@ -697,6 +773,7 @@ static VM *vmInit(void) {
   vm->gcNext = 0;   /* 10/12: premier findFree manquant déclenche un GC, qui arme gcNext */
   vm->stackCap = stack0;
   vm->stack = calloc(vm->stackCap, sizeof(Cell));
+  rtInitHandlers(vm);
   vm->frameCap = 1024;
   vm->frames = calloc(vm->frameCap, sizeof(Frame));
   vmTagBaseCap = 256;
@@ -1012,7 +1089,7 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     case 92: { /* BYTECHK(v): BYTE range check 0..255, value passes through (Oberon-07) */
       Cell v = arg[0];
       if ((int64_t)v < 0 || (int64_t)v > 255)
-        vmRuntimeError(vm, "BYTE value out of range 0..255");
+        vmRuntimeErrorC(vm, EX_INDEX, "BYTE value out of range 0..255");
       vm->stack[base] = v;
       break;
     }

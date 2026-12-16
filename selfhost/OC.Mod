@@ -28,6 +28,7 @@ CONST
   OP_L2I=85; OP_JUMPTABLE=86; OP_DISPOSE=87; OP_PROCVAL=88; OP_CALLP=89;
   OP_IMIN=90; OP_IMAX=91; OP_LMIN=92; OP_LMAX=93; OP_FMIN=94; OP_FMAX=95;
   OP_NEW_DYN=96;  (* NEW(p, n): u8 mod, u32 typeidx; pop n — pointer to open array *)
+  OP_TRY=97; OP_POPH=98; OP_RAISE=99; OP_ENDFIN=100;  (* 16/12: exceptions TRY/CATCH/FINALLY/RAISE *)
 
   (* type kinds — match model.h *)
   TK_UNDEF=0; TK_NIL=1; TK_INT=2; TK_REAL=3; TK_BOOL=4; TK_CHAR=5; TK_SET=6;
@@ -79,6 +80,7 @@ CONST
   S_DOT=53; S_DOTDOT=54; S_COMMA=55; S_COLON=56; S_SEMI=57;
   S_LPAREN=58; S_RPAREN=59; S_LBRACK=60; S_RBRACK=61; S_CARET=62; S_LBRACE=63; S_RBRACE=64;
   S_FORWARD=65;
+  S_TRY=66; S_CATCH=67; S_FINALLY=68; S_RAISE=69;  (* 16/12: exceptions (ext) *)
 
   MAXTYPE=1024; MAXPROC=512; MAXSTR=8192; MAXIMP=64; MAXDIM=8;
   CODESIZE=8388608;
@@ -134,6 +136,7 @@ TYPE
     members: Obj; builtin: BOOLEAN;    (* CL_MODULE *)
     defMod, defTypeIdx, builtinId: INTEGER;
     forward: BOOLEAN;
+    forceLocal: BOOLEAN;  (* 16/12: CL_VAR in the module body allocated in the frame (TRY CATCH var), not the globals segment *)
     next, nextGlobal, nextParam, nextConst: Obj
   END;
 
@@ -1747,7 +1750,7 @@ BEGIN
     RETURN t
   END;
   IF o.cls # CL_VAR THEN ErrN("is not a variable", o.name) END;
-  IF o.level = 0 THEN
+  IF (o.level = 0) & ~o.forceLocal THEN
     IF mode = M_VAL THEN
       IF t.kind = TK_RECORD THEN EmitGlobalOp(OP_ADDR_GLOBAL, mod, o.offset); st := 1
       ELSE EmitGlobalOp(OP_LOAD_GLOBAL, mod, o.offset); st := 0 END
@@ -2491,8 +2494,20 @@ END PredefinedStatement;
 PROCEDURE IsEndSym(): BOOLEAN;
 BEGIN
   RETURN (OCS.sym = S_END) OR (OCS.sym = S_ELSE) OR (OCS.sym = S_ELSIF) OR
-         (OCS.sym = S_UNTIL) OR (OCS.sym = S_PIPE) OR (OCS.sym = S_EOF)
+         (OCS.sym = S_UNTIL) OR (OCS.sym = S_PIPE) OR (OCS.sym = S_EOF) OR
+         (OCS.sym = S_CATCH) OR (OCS.sym = S_FINALLY)
 END IsEndSym;
+
+(* 16/12: exceptions — stack of CATCH variable offsets (for bare RAISE = re-raise) *)
+VAR catchOffs: ARRAY 64 OF INTEGER; nCatch: INTEGER;
+
+PROCEDURE IsExprStart(): BOOLEAN;
+BEGIN
+  CASE OCS.sym OF
+    S_IDENT, S_INT, S_REAL, S_CHAR, S_STRING, S_LPAREN, S_MINUS, S_PLUS, S_TILDE, S_NIL: RETURN TRUE
+  ELSE RETURN FALSE
+  END
+END IsExprStart;
 
 PROCEDURE ParseStatement();
 VAR mod, m2, m, ix: INTEGER;
@@ -2514,6 +2529,8 @@ VAR mod, m2, m, ix: INTEGER;
     lo, hi: LONGINT; lt2: Type;
     shBase: INTEGER;
     ls: OCS.LexState;
+    catchPos, finPos, jmpFin, lfin, coff: INTEGER;
+    eo, savedScope: Obj; en: ARRAY 64 OF CHAR;
 BEGIN
   IF OCS.sym = S_IDENT THEN
     o := ReadFirstIdent(mod);
@@ -2908,6 +2925,58 @@ BEGIN
     WHILE nWithShadows > shBase DO
       DEC(nWithShadows);
       scopeStack[scopeTop] := withShadows[nWithShadows].next
+    END;
+    RETURN
+  END;
+  IF OCS.sym = S_TRY THEN
+    (* TRY stmts [CATCH e DO stmts] [FINALLY stmts] END — same layout as parser.c *)
+    OCS.Next;
+    Emit(OP_TRY);
+    catchPos := Here(); EmitU32Raw(0);
+    finPos := Here(); EmitU32Raw(0);
+    ParseStatements();
+    Emit(OP_POPH);
+    jmpFin := EmitJump(OP_JMP);
+    Patch32(catchPos, Here());
+    IF OCS.sym = S_CATCH THEN
+      OCS.Next;
+      ReadIdent(en);
+      coff := curProc.nlocals; INC(curProc.nlocals);
+      eo := NewObj(en, CL_VAR);
+      eo.typ := typeAny; eo.forceLocal := TRUE; eo.level := curLevel; eo.offset := coff;
+      savedScope := scopeStack[scopeTop];
+      InsertObj(eo);
+      IF nCatch < 64 THEN catchOffs[nCatch] := coff; INC(nCatch) END;
+      Emit32(OP_STORE_LOCAL, coff);   (* exception value -> e *)
+      Expect(S_DO);
+      ParseStatements();
+      DEC(nCatch);
+      scopeStack[scopeTop] := savedScope;
+      Emit(OP_POPH)
+    ELSE
+      Patch32(catchPos, 0)   (* no CATCH: catchPc = 0 *)
+    END;
+    lfin := Here();
+    Patch32(finPos, lfin);
+    Patch32(jmpFin, lfin);
+    IF OCS.sym = S_FINALLY THEN OCS.Next; ParseStatements() END;
+    Emit(OP_ENDFIN);
+    Expect(S_END);
+    RETURN
+  END;
+  IF OCS.sym = S_RAISE THEN
+    OCS.Next;
+    IF IsExprStart() THEN
+      t := ParseExpression();
+      IF (t.kind = TK_ARRAY) OR (t.kind = TK_RECORD) OR (t.kind = TK_PROC) THEN
+        Err("RAISE needs a one-cell value (INTEGER, LONGINT, REAL, BOOLEAN, CHAR, SET, string, pointer, ANY)")
+      END;
+      Emit(OP_RAISE)
+    ELSIF nCatch > 0 THEN
+      Emit32(OP_LOAD_LOCAL, catchOffs[nCatch - 1]);   (* re-raise current exception *)
+      Emit(OP_RAISE)
+    ELSE
+      Err("RAISE without expression is only allowed inside CATCH")
     END;
     RETURN
   END;
@@ -3652,6 +3721,7 @@ BEGIN
     RETURN 5
   END;
   IF (op = OP_CALL) OR (op = OP_PROCVAL) THEN RETURN 12 END;
+  IF op = OP_TRY THEN RETURN 8 END;  (* u32 catchPc, u32 finPc *)
   RETURN 0
 END OpLen;
 
@@ -3772,6 +3842,10 @@ BEGIN
       cnt := Rd32(pc); base := Rd32(pc); def := Rd32(pc);
       IF def < n THEN cIsT[SYSTEM.L2I(def)] := 1 END;
       i := 0; WHILE i < cnt DO t := Rd32(pc); IF t < n THEN cIsT[SYSTEM.L2I(t)] := 1 END; INC(i) END
+    ELSIF op = OP_TRY THEN
+      a := Rd32(pc); b := Rd32(pc);
+      IF a < n THEN cIsT[SYSTEM.L2I(a)] := 1 END;
+      IF b < n THEN cIsT[SYSTEM.L2I(b)] := 1 END
     ELSE
       pc := pc + OpLen(op)
     END
@@ -3826,9 +3900,9 @@ BEGIN
     | OP_ISUB: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a - (int32_t)b)); }")
     | OP_IMUL: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((int32_t)a * (int32_t)b)); }")
     | OP_IDIV:
-        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }")
+        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeErrorC(vm, 3, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }")
     | OP_IMOD:
-        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }")
+        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeErrorC(vm, 3, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }")
     | OP_INEG: CS("  { Cell a = pop(vm); push(vm, (Cell)(int32_t)(-(int32_t)a)); }")
     | OP_IABS: CS("  { Cell a = pop(vm); int32_t v = (int32_t)a; push(vm, v < 0 ? (Cell)(-v) : a); }")
     | OP_IMIN: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a < b ? a : b); }")
@@ -3868,7 +3942,7 @@ BEGIN
     | OP_SET_DIFF:   CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (a & ~b) & 0xFFFFFFFFLL); }")
     | OP_SET_INTER:  CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (a & b) & 0xFFFFFFFFLL); }")
     | OP_SET_MEMBER:
-        CS("  { Cell s = pop(vm), x = pop(vm); if (x < 0 || x > 31) vmRuntimeError(vm, ""set element out of range""); push(vm, (s >> x) & 1); }")
+        CS("  { Cell s = pop(vm), x = pop(vm); if (x < 0 || x > 31) vmRuntimeErrorC(vm, 1, ""set element out of range""); push(vm, (s >> x) & 1); }")
     | OP_SHL: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((uint32_t)(int32_t)a << (b & 31))); }")
     | OP_SHR: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, (Cell)(int32_t)((uint32_t)(int32_t)a >> (b & 31))); }")
     | OP_JMP:
@@ -3941,16 +4015,16 @@ BEGIN
         CS("    push(vm, allocArrayObj(vm, t)); }")
     | OP_ELEM_ADDR:
         CS("  { Cell acc = pop(vm); Cell ref = pop(vm);");
-        CS("    if (ref == 0) vmRuntimeError(vm, ""nil pointer dereference"");");
+        CS("    if (ref == 0) vmRuntimeErrorC(vm, 2, ""nil pointer dereference"");");
         CS("    int r = HEAP_IDX(ref); Cell tag = vm->heap[r];");
         CS("    if (tag >= 0) vmRuntimeError(vm, ""indexing non-array"");");
         CS("    int ndim = (int)-tag; Cell total = vm->heap[r + ndim + 1];");
-        CS("    if (acc < 0 || acc >= total) vmRuntimeError(vm, ""index out of range"");");
+        CS("    if (acc < 0 || acc >= total) vmRuntimeErrorC(vm, 1, ""index out of range"");");
         CS("    push(vm, MK_HEAP_ADDR(r + ndim + 3 + acc)); }")
     | OP_LEN:
         a := Rd32(pc);
         WS("  { uint32_t d = "); CI(a); CS("; Cell ref = pop(vm);");
-        CS("    if (ref == 0) vmRuntimeError(vm, ""LEN of nil"");");
+        CS("    if (ref == 0) vmRuntimeErrorC(vm, 2, ""LEN of nil"");");
         CS("    int r = HEAP_IDX(ref); Cell tag = vm->heap[r];");
         CS("    if (tag >= 0) vmRuntimeError(vm, ""LEN of non-array"");");
         CS("    int ndim = (int)-tag;");
@@ -3964,7 +4038,7 @@ BEGIN
         CS("    if (ref != 0) { int t = (int)vm->heap[HEAP_IDX(ref)];");
         CS("      while (t > 0) { if (t == tag) { ok = 1; break; } t = vmTagBase[t]; } }");
         IF op = OP_CHECKTYPE THEN
-          CS("    if (!ok) vmRuntimeError(vm, ""type guard failed""); push(vm, ref); }")
+          CS("    if (!ok) vmRuntimeErrorC(vm, 7, ""type guard failed""); push(vm, ref); }")
         ELSE
           CS("    push(vm, ok); }")
         END
@@ -3974,7 +4048,7 @@ BEGIN
         WS("    for (uint32_t i = 0; i < "); CI(a); CS("; i++) memWrite(vm, dst + (Cell)i, memRead(vm, src + (Cell)i)); }")
     | OP_COPY_STR:
         CS("  { Cell dstRef = pop(vm); Cell srcRef = pop(vm);");
-        CS("    if (srcRef == 0 || dstRef == 0) vmRuntimeError(vm, ""COPY with nil array"");");
+        CS("    if (srcRef == 0 || dstRef == 0) vmRuntimeErrorC(vm, 2, ""COPY with nil array"");");
         CS("    int sr = HEAP_IDX(srcRef), dr = HEAP_IDX(dstRef);");
         CS("    int snd = (int)-vm->heap[sr]; int dnd = (int)-vm->heap[dr];");
         CS("    int stot = (int)vm->heap[sr + snd + 1]; int dtot = (int)vm->heap[dr + dnd + 1];");
@@ -3986,9 +4060,9 @@ BEGIN
     | OP_LSUB: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a - b); }")
     | OP_LMUL: CS("  { Cell b = pop(vm), a = pop(vm); push(vm, a * b); }")
     | OP_LDIV:
-        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }")
+        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeErrorC(vm, 3, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, q); }")
     | OP_LMOD:
-        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeError(vm, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }")
+        CS("  { Cell b = pop(vm), a = pop(vm); if (b == 0) vmRuntimeErrorC(vm, 3, ""division by zero""); Cell q, r; idivmod(a, b, &q, &r); push(vm, r); }")
     | OP_LNEG: CS("  { Cell a = pop(vm); push(vm, -a); }")
     | OP_LABS: CS("  { Cell a = pop(vm); push(vm, a < 0 ? -a : a); }")
     | OP_LODD: CS("  { Cell a = pop(vm); push(vm, (int64_t)a & 1); }")
@@ -4010,6 +4084,24 @@ BEGIN
           INC(i)
         END;
         WS("      default: goto L"); CI(def); CS("; } }")
+    | OP_TRY:
+        a := Rd32(pc); b := Rd32(pc);
+        (* native exceptions: one setjmp per TRY site; rtRaise longjmps to it *)
+        CS("  { jmp_buf jb; Handler h;");
+        WS("    h.catchPc = "); CI(SYSTEM.L2I(a)); WS("; h.finPc = "); CI(SYSTEM.L2I(b)); CS("; h.jb = &jb;");
+        WS("    rtPushH(vm, "); CI(SYSTEM.L2I(a)); WS(", "); CI(SYSTEM.L2I(b)); CS(", &jb);");
+        CS("    if (setjmp(jb) != 0) {");
+        CS("      fr = &vm->frames[vm->fp - 1]; cur = vm->mods[fr->mod];");
+        WS("      if (vm->raiseVal == 1) { rtPushH(vm, 0, "); CI(SYSTEM.L2I(b)); WS(", &jb); push(vm, vm->pendingExc); vm->hasPending = 0; goto L"); CI(SYSTEM.L2I(a)); CS("; }");
+        WS("      else goto L"); CI(SYSTEM.L2I(b)); CS(";");
+        CS("    }");
+        CS("  }")
+    | OP_POPH:  CS("  rtPopH(vm);")
+    | OP_RAISE:
+        CS("  rtRaise(vm, pop(vm));");
+        CS("  return; /* rtRaise always longjmps */")
+    | OP_ENDFIN:
+        CS("  if (vm->hasPending) { Cell e = vm->pendingExc; vm->hasPending = 0; rtRaise(vm, e); }")
     | OP_DUP:   CS("  push(vm, peek(vm));")
     | OP_DROP:  CS("  pop(vm);")
     | OP_SWAP:  CS("  { Cell b = pop(vm), a = pop(vm); push(vm, b); push(vm, a); }")

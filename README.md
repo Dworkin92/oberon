@@ -337,7 +337,7 @@ Détail complet : `bootstrap/src/ob.h` (enum des opcodes) et `obdis.exe` pour le
     `Eof(f): BOOLEAN`, `Length(f): LONGINT`, `Pos(f): LONGINT`, `Set(f, pos)`,
     `Delete(name): BOOLEAN`, `Exists(name): BOOLEAN`.
 - Procédures imbriquées, récursion, paramètres valeur et `VAR`, **procédures fonction** (extension : `PROCEDURE F(...): T` + `RETURN expr`).
-- Statements : assignation, appel, `IF/ELSIF/ELSE`, `CASE` (int ou char, plages `a..b`), `WHILE`, `REPEAT/UNTIL`, `FOR ... TO ... BY`, `RETURN`.
+- Statements : assignation, appel, `IF/ELSIF/ELSE`, `CASE` (int ou char, plages `a..b`), `WHILE`, `REPEAT/UNTIL`, `FOR ... TO ... BY`, `RETURN`, et **(ext 16/12)** exceptions `TRY … [CATCH e DO …] [FINALLY …] END` + `RAISE [expr]` — les erreurs runtime (index, NIL, division par zéro…) lèvent une exception codée (`lib/Exceptions.Mod`) rattrapable ; non rattrapée, elle termine comme l'ancienne erreur runtime. Voir [`docs/LANGAGE.md`](docs/LANGAGE.md) §4 et `examples/TryCatch.Mod`.
 - Expressions : arithmétique, comparaisons, `IN`, `IS`, gardes de type `p(T)`, `~`, ensembles `{1, 2..5}`, littéraux chaîne `"..."` et caractère `'c'` (extension) / `41X`.
 - Prédéfinis : `ABS ODD LEN ORD CHR ENTIER FLOOR INC DEC INCL EXCL COPY NEW HALT`, modules `Out` (`Int Real Char String Long Byte Ln`), `In` (`Int Real Char Line Byte`) et `SYSTEM` (`BAND BOR BXOR BNOT LSH ROT BIT ARGC ARGV TICKS EXIT` — interface OS bas niveau, voir [`docs/AUTOHEBERGEMENT.md`](docs/AUTOHEBERGEMENT.md)).
 - Mots-clés en **majuscules** (conforme au rapport Oberon), commentaires `(* ... *)` imbriqués.

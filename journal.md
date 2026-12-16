@@ -677,3 +677,26 @@ via OC.Mod, et buildés natifs (ob2c --embed + gcc) en `build/bin/obdoc.exe` / `
   du token courant, rempli par les lecteurs existants + CASE inline dans Next pour les symboles).
   Piège: dans SkipComment un seul `Adv` (NextReal a déjà consommé l'étoile du `(*` via ReadByte).
   OCS.obc recompilé byte-identique obc == OC.
+
+## 16/12/2026 (soir 2) — exceptions TRY/CATCH/FINALLY + RAISE (ext) dans les 3 strates
+
+Nouveaux mots-clés `TRY CATCH FINALLY RAISE` (S_*=66..69, lexer.c + OCS.Mod) et opcodes
+`OP_TRY=97 (u32 catchPc, u32 finPc), OP_POPH=98, OP_RAISE=99, OP_ENDFIN=100` (append-only).
+Codes d'exceptions `EX_*` dans ob.h, miroirs dans `lib/Exceptions.Mod`.
+
+- **VM C (vm.c/rt.c)** : pile de handlers `Handler{catchPc,finPc,sp,fp,jb}` dans VM ;
+  `rtRaise` dépile le handler, restaure sp/fp/pc (longjmp `resumeJmp` dans l'interpréteur,
+  `*jb` en C généré), push l'exception ou pose `pendingExc` (réémission par OP_ENDFIN).
+  `vmRuntimeErrorC(code,msg)` : les erreurs runtime lèvent une exception codée si un handler
+  est actif, sinon rapport identique à avant. `vmRun(VM * volatile vm)` — volatile indispensable
+  (longjmp). GC : `pendingExc` est une racine. rtLeaveFrame dépile les handlers du frame.
+  Pièges : copier le Handler avant rtPushH (realloc) ; NE PAS détruire la ligne setjmp avec sed.
+- **parser.c / OC.Mod** : `TRY stmts [CATCH e DO stmts] [FINALLY stmts] END`, `RAISE [expr]`
+  (bare RAISE = re-raise dans CATCH). Layout : `OP_TRY Lc Lf; body; POPH; JMP Lf; Lc: STORE_LOCAL e; catch; POPH; Lf: fin; ENDFIN`. Variable CATCH = local ANY ; **piège** : dans le body du module (level 0) une variable nommée est un global — d'où le flag `forceLocal` sur Obj (parser.c + OC.Mod). Byte-identique obc == OC vérifié (T0-T7, TryRaise/TryCatch) ; point fixe OC3==OC et VM2==VM OK.
+- **ob2c / OC -c (natif)** : un `setjmp` par site OP_TRY dans le C généré ; `rtRaise` longjmpe
+  vers le `jb` du handler (`raiseVal` 1=CATCH, 2=FINALLY). Testé PASS-C/PASS-EMBED.
+- **VM.Mod** : handlers H_OP_TRY/POPH/RAISE/ENDFIN, pile hCatch/hFin/hSp/hFp, `RtRaise`/`RtError`
+  (flag `raised` + `raiseSp` restauré dans la boucle — RtRaise retourne normalement en Oberon,
+  donc les handlers font `RETURN` juste après RtError). F_* décalés à 101..127 (collision
+  avec OP_ENDFIN=100). GC : pendingExc racine. H_OP_RET dépile les handlers du frame.
+- Tests : `examples/TryRaise.Mod`, `examples/TryCatch.Mod` dans TESTS_LIST (toutes phases).

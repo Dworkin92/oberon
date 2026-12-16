@@ -52,8 +52,24 @@ enum {
   OP_LMIN, OP_LMAX,                             /* LONGINT */
   OP_FMIN, OP_FMAX,                             /* REAL */
   OP_NEW_DYN,                                   /* u8 mod, u32 typeidx; pop n: NEW(p, n) on pointer to open array (ext) */
+  OP_TRY,                                      /* 16/12: u32 catchPc, u32 finPc : push handler {catchPc, finPc, sp, fp} (0 = none) */
+  OP_POPH,                                     /* pop handler (normal exit of TRY or CATCH body) */
+  OP_RAISE,                                    /* pop exception value, unwind to innermost handler */
+  OP_ENDFIN,                                   /* end of FINALLY: if a re-raise is pending, raise it again */
   OP_COUNT
 };
+
+/* Exception codes: raised automatically by runtime errors, or by RAISE expr.
+   Mirrored in lib/Exceptions.Mod (keep in sync). */
+#define EX_OTHER   0
+#define EX_INDEX   1
+#define EX_NIL     2
+#define EX_DIVZERO 3
+#define EX_CASE    4
+#define EX_IO      5
+#define EX_ASSERT  6
+#define EX_TYPE    7
+#define EX_USER    100
 
 /* Address tagging (top byte of an address cell) */
 #define TAG_STACK 0x00

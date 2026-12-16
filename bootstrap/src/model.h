@@ -63,6 +63,7 @@ typedef struct Obj {
   int offset;       /* cell offset in locals frame or global segment */
   int modId;        /* 0 = own module, 1..n = import local id, for globals */
   int isVarParam;
+  int forceLocal;   /* 16/12: CL_VAR in the module body allocated in the frame, not the globals segment (TRY CATCH var) */
   /* CL_PROC */
   int nparams;
   struct Obj *params;   /* linked list of param Objs (CL_VAR, isVarParam set) */
