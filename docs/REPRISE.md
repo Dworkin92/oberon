@@ -172,6 +172,16 @@ comme extension chez nous.
 
 Détails : `TODO.md` (cases à cocher) · `journal.md` (faits, datés) · `docs/AUTOHEBERGEMENT.md` (vision) · `docs/VM.md` (la VM) · `docs/MEMOIRE.md` (la mémoire).
 
+## 16/12 — outils en Oberon pur (`tools/`) : obdoc + obfmt
+
+`tools/obdoc.Mod` (`obdoc <M.Mod>` → markdown de l'API exportée sur stdout) et
+`tools/obfmt.Mod` (`obfmt <M.Mod>` → source formaté sur stdout ; **idempotent**, recompile en
+**bytecode identique**). Byte-identiques obc↔OC, buildés natifs dans `build/bin/` (ob2c
+`--embed` + gcc, cibles `obdoc`/`obfmt` dans build.cmd + Makefile). **OCS.Mod** a gagné
+`KeepCom*/Com*/ComLen*` (commentaires conservés) et `raw*` (texte brut du token) — ajouts
+**obligatoirement en fin de module** (index de procs/globales fixes pour OC.obc) ; piège
+SkipComment : un seul `Adv` (l'étoile du `(*` est déjà consommée par ReadByte dans NextReal).
+
 ## Rappels de session (Vibe Desktop)
 
 Pas de `/compact` manuel en Desktop : le compactage est **automatique** au seuil

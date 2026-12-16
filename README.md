@@ -110,6 +110,11 @@ La structure du projet est la suivante :
    selfhost/
      OC.Mod                 le compilateur Oberon écrit en Oberon, compilé par bootstrap/obc
      VM.Mod                 la VM écrite en Oberon, compilée par bootstrap/obc
+     OCS.Mod                le lexer autonome en Oberon (pushback de tokens, commentaires
+                            conservables via KeepCom, texte brut des tokens via raw*)
+   tools/
+     obdoc.Mod              générateur de doc API markdown (obdoc.exe)
+     obfmt.Mod              formateur de source (obfmt.exe)
 ```
 
 Actuellement, aussi bien le bootstrap que le module de compilationi auto-hébergé, produisent
@@ -152,6 +157,8 @@ bootstrap/examples/Hello.Mod ──[obc]──> Hello.obc ──[obvm]──> ex
 | `obdis.exe <file.obc>` | Désassembleur : tables (types, globales, chaînes, procédures) + code de chaque procédure. |
 | `ob2c.exe <file.obc> [-e\|--embed] [-o file.c]` | **Backend C** (stage-0) : transpile le bytecode en C linéaire (une fonction C par procédure, `goto` pour les sauts, table `procTab` pour les appels). Compiler depuis la racine : `gcc -O2 -Ibuild/include file.c -Lbuild/lib -loberon -lm` (Windows : ajouter `-lws2_32`, Linux : `-ldl`) ; exécuter : `./a.out file.obc [args...]`. Tout le runtime (rt.c, ffi_glue.c, proc_glue.c, net_glue.c, …) est déjà compilé dans `liboberon.dll`/`.so`. Avec **`--embed`**, le `.obc` du module principal est embarqué dans le C généré (`static const unsigned char obc_embed[]`) : l'exécutable natif tourne **sans aucun fichier `.obc`** (`./a.out [args...]`) — les imports se résolvent via `OBERON_PATH` / `$OBERON_HOME/lib`. |
 | `obvm.exe selfhost/OC.obc <file.Mod> [-c] [--embed] [-o out.c\|out.obc]` | **OC.Mod, le compilateur écrit en Oberon** (auto-hébergé). Sans `-c` : émet un `.obc` **byte-identique** au stage-0 (et se compile lui-même à l'identique : point fixe `OC3.obc == OC.obc`). Avec **`-c`** : émet directement du **C natif** (même forme que `ob2c`, `--embed` embarque le `.obc`) → `gcc` → exécutable autonome. **Point fixe C vérifié** : `oc.c → gcc → oc2.exe → oc2.c`, `cmp` identique. |
+| `obdoc.exe <file.Mod>` | **Générateur de doc API** (écrit en Oberon, `tools/obdoc.Mod`) : imprime sur stdout le markdown de l'API exportée d'un module (constantes/types/variables/procédures marquées `*`). Ex. `obdoc.exe lib/Strings.Mod`. |
+| `obfmt.exe <file.Mod>` | **Formateur de source** (écrit en Oberon, `tools/obfmt.Mod`) : indentation 2 espaces, sauts de ligne structuraux, commentaires conservés ; sortie sur stdout (`obfmt.exe M.Mod > M.fmt.Mod`). Idempotent, et le source formaté recompile en **bytecode identique**. |
 
 ## Backend C natif (`ob2c`)
 

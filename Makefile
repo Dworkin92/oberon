@@ -2,7 +2,7 @@
 # Windows without make: use build.cmd (same steps, cmd.exe).
 #
 # Produces the install tree in build/:
-#   build/bin/    obc obvm obdis ob2c  (C bootstrap)  +  OC VM  (Oberon-written, native, embedded)
+#   build/bin/    obc obvm obdis ob2c  (C bootstrap)  +  OC VM obdoc obfmt  (Oberon-written, native, embedded)
 #   build/lib/    liboberon.so|dll (+ import lib) + library modules (*.Mod + *.obc) + OCS.obc
 #   build/include/ public headers for gcc-compiling generated C
 #   build/gen/    generated C of OC/VM
@@ -46,8 +46,9 @@ endif
 
 TOOLS = $(BIN)/obc$(EXE) $(BIN)/obvm$(EXE) $(BIN)/obdis$(EXE) $(BIN)/ob2c$(EXE)
 SELFHOST = $(BIN)/OC$(EXE) $(BIN)/VM$(EXE)
+OBTOOLS = $(BIN)/obdoc$(EXE) $(BIN)/obfmt$(EXE)
 
-all: $(TOOLS) $(SELFHOST) install-lib install-selfhost
+all: $(TOOLS) $(SELFHOST) $(OBTOOLS) install-lib install-selfhost
 
 $(BIN) $(LIB) $(INC) $(GEN) $(OBJ):
 	mkdir -p $(BIN) $(LIB) $(INC) $(GEN) $(OBJ)
@@ -104,6 +105,19 @@ endif
 # so an installed $OBERON_HOME/lib is self-contained: obvm $OBERON_HOME/lib/OC.obc ...
 install-selfhost: $(SELFHOST)
 	cp selfhost/*.Mod selfhost/*.obc $(LIB)/
+
+# ---- Oberon-written tools (tools/*.Mod) as native embedded exes ----
+# chain: obc compiles tools/X.Mod -> ob2c --embed emits X.obc as C -> gcc
+# (OCS.obc stays a runtime import in build/lib)
+$(BIN)/obdoc$(EXE): $(BIN)/ob2c$(EXE) selfhost/OCS.obc tools/obdoc.Mod install-headers | $(GEN)
+	$(BIN)/obc$(EXE) tools/obdoc.Mod
+	$(BIN)/ob2c$(EXE) tools/obdoc.obc --embed -o $(GEN)/obdoc.c
+	$(CC) -O2 -std=gnu11 -w -I$(INC) -o $@ $(GEN)/obdoc.c $(LIBLINK) -lm
+
+$(BIN)/obfmt$(EXE): $(BIN)/ob2c$(EXE) selfhost/OCS.obc tools/obfmt.Mod install-headers | $(GEN)
+	$(BIN)/obc$(EXE) tools/obfmt.Mod
+	$(BIN)/ob2c$(EXE) tools/obfmt.obc --embed -o $(GEN)/obfmt.c
+	$(CC) -O2 -std=gnu11 -w -I$(INC) -o $@ $(GEN)/obfmt.c $(LIBLINK) -lm
 
 test: all
 	cd bootstrap && ./tests/run_tests.sh

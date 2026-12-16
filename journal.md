@@ -656,3 +656,24 @@ Deux bugs trouvés au passage dans l'auto-détection (VM.Mod OberonHome + OC.Mod
 le séparateur final était conservé (home = "...\bin\\") -> EndsWithBin échouait -> $home/lib
 jamais ajouté. Fix: DEC(i) avant la copie. Et OC.Mod EndsWithBin n'acceptait que '/' (pas '\').
 Tests: 531/531.
+
+## 16/12/2026 (soir) — outils en Oberon pur : obdoc + obfmt (tools/), OCS.Mod : KeepCom/raw
+
+Nouveau répertoire `tools/` : deux outils écrits en Oberon, compilés par obc, byte-identiques
+via OC.Mod, et buildés natifs (ob2c --embed + gcc) en `build/bin/obdoc.exe` / `obfmt.exe`
+(copiés aussi dans C:\Local\Tools\Oberon\bin, cibles ajoutées à build.cmd et Makefile).
+
+- `tools/obdoc.Mod` : `obdoc <M.Mod>` imprime sur stdout le markdown de l'API exportée
+  (sections Constantes/Types/Variables/Procédures, une ligne `- \`déclaration\`` par symbole `*`).
+  Fonctionne sur les 11 modules de lib/ + selfhost + examples.
+- `tools/obfmt.Mod` : `obfmt <M.Mod>` formate le source sur stdout (indentation 2 espaces,
+  sauts de ligne structuraux, pile de blocs BEGIN/RECORD/CASE/IF/WHILE/FOR/REPEAT, commentaires
+  conservés sur leur propre ligne). **Idempotent** et **sémantique préservée** : le source
+  formaté recompile en bytecode identique (vérifié Queens/Hello/Control/Records/Primes) ;
+  80/80 fichiers du projet passent sans erreur.
+- `selfhost/OCS.Mod` (lexer autonome) : deux ajouts **en fin de module uniquement** (sinon les
+  index de procédures/globales décalent et cassent OC.obc qui appelle OCS par index fixe !) :
+  `KeepCom*/Com*/ComLen*` (accumulation des commentaires, séparés par 0X) et `raw*` (texte brut
+  du token courant, rempli par les lecteurs existants + CASE inline dans Next pour les symboles).
+  Piège: dans SkipComment un seul `Adv` (NextReal a déjà consommé l'étoile du `(*` via ReadByte).
+  OCS.obc recompilé byte-identique obc == OC.

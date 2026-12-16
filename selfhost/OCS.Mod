@@ -42,6 +42,10 @@ VAR
   pushed: INTEGER; hasPushed: BOOLEAN;   (* pushback 1 caractere *)
   hist: ARRAY 8 OF Token; histCount: INTEGER;
   pb: ARRAY 8 OF Token; pbN: INTEGER;
+  KeepCom*: BOOLEAN;           (* si TRUE, commentaires accumules dans Com (0X-separes) *)
+  Com*: ARRAY 4096 OF CHAR;
+  ComLen*: INTEGER;
+  raw*: ARRAY 256 OF CHAR;     (* texte brut du token courant (pour reformatage) *)
 
 PROCEDURE Error(msg: ARRAY OF CHAR);
 BEGIN
@@ -219,17 +223,38 @@ END Restore;
 PROCEDURE SkipComment;  (* ch = '(' et suivant '*' ; commentaires imbriqués *)
 VAR depth, c2: INTEGER;
 BEGIN
-  depth := 1; Adv; Adv;
+  depth := 1;
+  IF KeepCom THEN
+    IF ComLen > 0 THEN Com[ComLen] := 0X; INC(ComLen) END;   (* séparateur *)
+    Com[ComLen] := CHR(40); INC(ComLen); Com[ComLen] := CHR(42); INC(ComLen); Com[ComLen] := 0X
+  END;
+  Adv;   (* NextReal a deja lu l'étoile via ReadByte : un seul Adv consomme '(' *)
   WHILE depth > 0 DO
     IF ch = -1 THEN Error("unterminated comment") END;
+    IF KeepCom THEN
+      IF ComLen < LEN(Com, 0) - 1 THEN Com[ComLen] := CHR(ch); INC(ComLen); Com[ComLen] := 0X END
+    END;
     IF ch = 40 (* '(' *) THEN
       c2 := Files.ReadByte(f);
-      IF c2 = 42 (* '*' *) THEN INC(depth); Adv ELSE UnGet(c2); Adv END
+      IF c2 = 42 (* '*' *) THEN
+        INC(depth);
+        IF KeepCom THEN
+          IF ComLen < LEN(Com, 0) - 1 THEN Com[ComLen] := CHR(c2); INC(ComLen); Com[ComLen] := 0X END
+        END;
+        Adv
+      ELSE UnGet(c2); Adv END
     ELSIF ch = 42 (* '*' *) THEN
       c2 := Files.ReadByte(f);
-      IF c2 = 41 (* ')' *) THEN DEC(depth); Adv ELSE UnGet(c2); Adv END
+      IF c2 = 41 (* ')' *) THEN
+        DEC(depth);
+        IF KeepCom THEN
+          IF ComLen < LEN(Com, 0) - 1 THEN Com[ComLen] := CHR(c2); INC(ComLen); Com[ComLen] := 0X END
+        END;
+        Adv
+      ELSE UnGet(c2); Adv END
     ELSE Adv END
-  END
+  END;
+  IF KeepCom THEN Com[ComLen] := 0X END
 END SkipComment;
 
 PROCEDURE ReadNumber;
@@ -278,6 +303,7 @@ BEGIN
     END
   END;
   buf[n] := 0X;
+  CopyStr(buf, raw, 256);
   IF isChar THEN sym := S_CHAR; ParseInt(buf, 16, ival); cval := SYSTEM.L2I(ival)
   ELSIF isReal THEN sym := S_REAL; ParseReal(buf, rval)
   ELSIF isHex THEN sym := S_INT; ParseInt(buf, 16, ival)
@@ -294,11 +320,12 @@ BEGIN
     Adv
   END;
   name[n] := 0X;
+  CopyStr(name, raw, 256);
   sym := KwLookup(name)
 END ReadIdent;
 
 PROCEDURE ReadString;
-VAR c2: INTEGER;
+VAR c2, i: INTEGER;
 BEGIN
   Adv; (* ouvrante *)
   slen := 0;
@@ -311,7 +338,11 @@ BEGIN
         Adv (* ch = 1er guillemet, c2 = 2e : un Adv suffit *)
       ELSE
         UnGet(c2); Adv;   (* fermante *)
-        sval[slen] := 0X; sym := S_STRING; RETURN
+        sval[slen] := 0X; sym := S_STRING;
+        raw[0] := CHR(34); i := 0;
+        WHILE (sval[i] # 0X) & (i < 253) DO raw[i+1] := sval[i]; INC(i) END;
+        raw[i+1] := CHR(34); raw[i+2] := 0X;
+        RETURN
       END
     ELSE
       IF slen < 4095 THEN sval[slen] := CHR(ch); INC(slen) END;
@@ -327,14 +358,15 @@ BEGIN
   IF (ch = -1) OR (ch = 10) THEN Error("unterminated char literal") END;
   IF ch = 39 (* ' *) THEN
     c2 := Files.ReadByte(f);
-    IF c2 = 39 THEN cval := 39; Adv; Adv; sym := S_CHAR; RETURN END;
+    IF c2 = 39 THEN cval := 39; Adv; Adv; sym := S_CHAR; raw[0] := CHR(39); raw[1] := CHR(39); raw[2] := CHR(39); raw[3] := CHR(39); raw[4] := 0X; RETURN END;
     Error("empty char literal")
   END;
   cval := ch;
   Adv;
   IF ch # 39 THEN Error("unterminated char literal") END;
   Adv;
-  sym := S_CHAR
+  sym := S_CHAR;
+  raw[0] := CHR(39); raw[1] := CHR(cval); raw[2] := CHR(39); raw[3] := 0X
 END ReadCharLit;
 
 PROCEDURE NextReal;
@@ -384,6 +416,38 @@ BEGIN
   IF pbN > 0 THEN DEC(pbN); ApplyTok(pb[pbN])
   ELSE
     NextReal;
+    IF (sym = S_EOF) OR (sym >= S_ASSIGN) THEN
+      CASE sym OF
+        S_EOF: CopyStr("EOF", raw, 256)
+      | S_ASSIGN: CopyStr(":=", raw, 256)
+      | S_PLUS: CopyStr("+", raw, 256)
+      | S_MINUS: CopyStr("-", raw, 256)
+      | S_STAR: CopyStr("*", raw, 256)
+      | S_SLASH: CopyStr("/", raw, 256)
+      | S_AMP: CopyStr("&", raw, 256)
+      | S_TILDE: CopyStr("~", raw, 256)
+      | S_PIPE: CopyStr("|", raw, 256)
+      | S_EQ: CopyStr("=", raw, 256)
+      | S_NEQ: CopyStr("#", raw, 256)
+      | S_LT: CopyStr("<", raw, 256)
+      | S_LE: CopyStr("<=", raw, 256)
+      | S_GT: CopyStr(">", raw, 256)
+      | S_GE: CopyStr(">=", raw, 256)
+      | S_DOT: CopyStr(".", raw, 256)
+      | S_DOTDOT: CopyStr("..", raw, 256)
+      | S_COMMA: CopyStr(",", raw, 256)
+      | S_COLON: CopyStr(":", raw, 256)
+      | S_SEMI: CopyStr(";", raw, 256)
+      | S_LPAREN: CopyStr("(", raw, 256)
+      | S_RPAREN: CopyStr(")", raw, 256)
+      | S_LBRACK: CopyStr("[", raw, 256)
+      | S_RBRACK: CopyStr("]", raw, 256)
+      | S_CARET: CopyStr("^", raw, 256)
+      | S_LBRACE: CopyStr("{", raw, 256)
+      | S_RBRACE: CopyStr("}", raw, 256)
+      ELSE CopyStr("FORWARD", raw, 256)
+      END
+    END;
     RecordTok(hist[histCount MOD 8]);
     INC(histCount)
   END
@@ -394,6 +458,7 @@ BEGIN
   f := Files.Open(path);
   IF f = NIL THEN Error("cannot open source file") END;
   line := 1; histCount := 0; pbN := 0; hasPushed := FALSE;
+  KeepCom := FALSE; ComLen := 0; Com[0] := 0X; raw[0] := 0X;
   Adv;
   Next
 END Open;

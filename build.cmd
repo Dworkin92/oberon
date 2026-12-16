@@ -2,7 +2,7 @@
 rem Oberon-07 toolchain — Windows build (cmd.exe). Linux/MSYS2 alternative: Makefile (make).
 rem Produces the install tree in build\:
 rem   build\bin\   obc.exe obvm.exe obdis.exe ob2c.exe  (C bootstrap)
-rem                OC.exe VM.exe  (Oberon-written compiler/VM, native, embedded)
+rem                OC.exe VM.exe obdoc.exe obfmt.exe  (Oberon-written, native, embedded)
 rem   build\lib\   liboberon.dll + liboberon.dll.a + lib modules (*.Mod/.obc) + OCS.obc [+ sqlite3.dll]
 rem   build\include\  public headers
 rem   build\gen\   generated C of OC/VM
@@ -73,5 +73,14 @@ rem installed $OBERON_HOME/lib is then self-contained: obvm $OBERON_HOME/lib/OC.
 copy /Y selfhost\*.Mod %LIB%\ >nul
 copy /Y selfhost\*.obc %LIB%\ >nul
 
-echo built: %BIN%\obc.exe obvm.exe obdis.exe ob2c.exe OC.exe VM.exe + %LIB% + %INC%
+rem ---- 8. Oberon-written tools (tools\*.Mod) as native embedded exes ----
+rem obc compiles the tool; ob2c --embed emits its .obc as C; gcc links it
+rem (OCS.obc stays a runtime import found in %LIB%)
+for %%T in (obdoc obfmt) do (
+  %BIN%\obc.exe tools\%%T.Mod || exit /b 1
+  %BIN%\ob2c.exe tools\%%T.obc --embed -o %GEN%\%%T.c || exit /b 1
+  %CC% -O2 -std=gnu11 -w -I%INC% -o %BIN%\%%T.exe %GEN%\%%T.c -L%LIB% -loberon -lm -lws2_32 || exit /b 1
+)
+
+echo built: %BIN%\obc.exe obvm.exe obdis.exe ob2c.exe OC.exe VM.exe obdoc.exe obfmt.exe + %LIB% + %INC%
 echo hint: add %ROOT%%LIB% to PATH so the exes find liboberon.dll at runtime (docs\INSTALL.md)
