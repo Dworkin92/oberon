@@ -14,7 +14,7 @@
 | `Strings.IntToStr(x: INTEGER; VAR dst: ARRAY OF CHAR)` | conversion entier → chaîne |
 | `Strings.StrToInt(s: ARRAY OF CHAR; VAR x: INTEGER): BOOLEAN` | conversion chaîne → entier, FALSE si invalide |
 | `Strings.StrToReal(s: ARRAY OF CHAR; VAR x: REAL): BOOLEAN` | conversion REAL (`-12.5e1` accepté), FALSE si invalide |
-| `Strings.Pos(pat, s: ARRAY OF CHAR): INTEGER` | 1ère occurrence de `pat` dans `s`, -1 si absent (pat vide → 0) |
+| `Strings.Pos(pat, s: ARRAY OF CHAR): INTEGER` | index **0-based** de la 1ère occurrence de `pat` dans `s`, -1 si absent (pat vide → 0) |
 | `Strings.Contains(pat, s: ARRAY OF CHAR): BOOLEAN` | `Pos(pat, s) >= 0` |
 | `Strings.Sub(s: ARRAY OF CHAR; from, len: INTEGER; VAR dst: ARRAY OF CHAR)` | extrait `len` caractères de `s` depuis `from` (borné, 0X final) |
 | `Strings.LTrim` / `RTrim` / `Trim(VAR s: ARRAY OF CHAR)` | supprime les espaces (espace, tab, CR, LF) à gauche / droite / les deux |

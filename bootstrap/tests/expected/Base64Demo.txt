@@ -1,0 +1,7 @@
+enc1=SGVsbG8sIE9iZXJvbiE=
+dec1=Hello, Oberon! n=14
+enc2=SGk=
+enc3=QQ==
+enc4=AP8Q
+dec4 n=3 b0=0 b1=255 b2=16
+bad n=-1

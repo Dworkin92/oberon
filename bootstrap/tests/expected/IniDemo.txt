@@ -1,0 +1,9 @@
+loaded count=5
+name=Oberon
+version=7
+host=localhost
+port=8080
+debug=T
+missing=F
+keys: name version server.host server.port server.debug
+bad=F

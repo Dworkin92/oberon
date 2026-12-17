@@ -36,6 +36,10 @@ Un fichier par module. Convention :
 | `Xdr` | [Xdr.md](Xdr.md) | codec XDR (RFC 4506) pur Oberon pour `Net` |
 | `Sqlite` | [Sqlite.md](Sqlite.md) | accès SQLite3 via FFI (`sqlite3.dll` / `libsqlite3`) |
 | `Dates` | [Dates.md](Dates.md) | dates/heures : conversions Unix ↔ civil, format/parse `YYYY-MM-DD HH:MM:SS`, heure locale (16/12) |
+| `Random` | [Random.md](Random.md) | PRNG splitmix64 seedable (16/12) |
+| `Base64` | [Base64.md](Base64.md) | encodage/décodage Base64 RFC 4648 (16/12) |
+| `Hash` | [Hash.md](Hash.md) | FNV-1a 64 + SHA-1 pur Oberon (16/12) |
+| `Ini` | [Ini.md](Ini.md) | lecteur de fichiers .props/.ini avec sections (16/12) |
 
 ## Modules internes (auto-hébergement, dans `selfhost/`)
 

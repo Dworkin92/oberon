@@ -119,7 +119,7 @@
 
 - [x] `Lists.Mod`, `DLists.Mod`, `Stack.Mod`, `Queue.Mod`, `HashMap.Mod`, `BigSet.Mod`, `Json.Mod`, `Strings.Mod`, `MathLib.Mod`, `Xdr.Mod`, `Sqlite.Mod`, `Exceptions.Mod`
 - [x] **`Dates.Mod` (16/12)** : calendrier grégorien pur Oberon (Hinnant), `FromUnix`/`ToUnix`/`Now`/`Local`, `AddDays`/`DiffDays`, `ToString`/`Parse` (`YYYY-MM-DD HH:MM:SS`), `DayOfWeek`, `IsLeap`, `DaysInMonth`, offset local `localOffsetHours` ; nouveau builtin **`SYSTEM.TIME() = 117`** (temps Unix secondes UTC) dans les 4 strates (parser.c/rt.c, OC.Mod, VM.Mod ; natif via callBuiltin) ; exemple `DateDemo.Mod` (valeurs vérifiées vs `date -u`), doc `docs/modules/Dates.md`
-- [ ] `Random.Mod` (splitmix64 seedable) — **proposé, pas livré**
-- [ ] `Base64.Mod` — **proposé, pas livré**
-- [ ] `Hash.Mod` (FNV-1a 64 + SHA-1 pur Oberon) — **proposé, pas livré**
-- [ ] `Ini.Mod` (lecteur `.props` côté langage) — **proposé, pas livré**
+- [x] `Random.Mod` (splitmix64 seedable, vérifié vs Python) — 16/12, `examples/RandomDemo.Mod`
+- [x] `Base64.Mod` (RFC 4648, vérifié vs coreutils) — 16/12, `examples/Base64Demo.Mod`
+- [x] `Hash.Mod` (FNV-1a 64 + SHA-1 pur Oberon, vecteurs sha1sum) — 16/12, `examples/HashDemo.Mod`
+- [x] `Ini.Mod` (lecteur .props/.ini avec sections, via Files+Strings) — 16/12, `examples/IniDemo.Mod`
