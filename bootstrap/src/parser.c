@@ -35,7 +35,8 @@ enum { B_OUT_INT = 0, B_OUT_REAL, B_OUT_CHAR, B_OUT_STRING, B_OUT_LN,
        B_NET_LISTEN = 104, B_NET_ACCEPT, B_NET_CONNECT, B_NET_UDPBIND,
        B_NET_SEND, B_NET_RECV, B_NET_SENDTO, B_NET_RECVFROM,
        B_NET_CLOSE, B_NET_TIMEOUT, B_NET_GETPORT, B_SYS_GC = 115,
-       B_SYS_STACKCAP = 116 }; /* 10/12: value-stack capacity (OBERON_STACK/props, append-only) */
+       B_SYS_STACKCAP = 116, /* 10/12: value-stack capacity (OBERON_STACK/props, append-only) */
+       B_SYS_TIME = 117 }; /* 16/12: SYSTEM.TIME(): LONGINT — Unix time (UTC seconds, append-only) */
 
 #define M_VAL 0
 #define M_ADDR 1
@@ -320,6 +321,7 @@ static void makeBuiltinModules(void) {
     *st = mkBuiltinProc("VAL", B_SYS_VAL, 2, vval, (Type *[]){typeAny, typeAny}); (*st)->type = typeAny; st = &(*st)->next; }
   *st = mkBuiltinProc("HEAPCAP", B_SYS_HEAPCAP, 0, NULL, NULL); (*st)->type = typeLongint; st = &(*st)->next;
   *st = mkBuiltinProc("STACKCAP", B_SYS_STACKCAP, 0, NULL, NULL); (*st)->type = typeLongint; st = &(*st)->next; /* 10/12 */
+  *st = mkBuiltinProc("TIME", B_SYS_TIME, 0, NULL, NULL); (*st)->type = typeLongint; st = &(*st)->next; /* 16/12 */
   *st = mkBuiltinProc("GC", B_SYS_GC, 0, NULL, NULL); (*st)->type = typeLongint; st = &(*st)->next;
   /* subprocesses (proc_glue.c, ids 101-103) */
   { int z1v[1] = {0};

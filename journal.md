@@ -700,3 +700,10 @@ Codes d'exceptions `EX_*` dans ob.h, miroirs dans `lib/Exceptions.Mod`.
   donc les handlers font `RETURN` juste après RtError). F_* décalés à 101..127 (collision
   avec OP_ENDFIN=100). GC : pendingExc racine. H_OP_RET dépile les handlers du frame.
 - Tests : `examples/TryRaise.Mod`, `examples/TryCatch.Mod` dans TESTS_LIST (toutes phases).
+
+## 16/12/2026 (soir 3) — Dates.Mod + builtin SYSTEM.TIME (id 117)
+
+- Nouveau builtin **`SYSTEM.TIME(): LONGINT = 117`** (append-only) : temps Unix en secondes UTC. Câblé dans parser.c (enum + scope SYSTEM), rt.c (`case 117: time(NULL)`, hasResult), OC.Mod (const + MkBuiltinProc), VM.Mod (const, BuiltinHasResult, `CallBuiltin | 117: stack[base] := SYSTEM.TIME()`). Natif (ob2c/OC -c) : automatique via `callBuiltin` de liboberon.dll.
+- **`lib/Dates.Mod`** (pur Oberon) : record `Date` (year..second + dayOfWeek 0=dim..6=sam), conversions Hinnant `DaysFromCivil`/`CivilFromDays` en LONGINT (ok au-delà de 2038), `FromUnix`/`ToUnix`, `Now`/`Local` (offset `localOffsetHours`, défaut 0=UTC), `AddDays`/`DiffDays`/`DayOfWeekFromDays`, `IsLeap`/`DaysInMonth`, `ToString`/`Parse` ("YYYY-MM-DD[ HH:MM:SS]"), `DayName`. Pièges : pas de marque `*` sur les champs record ; records en param = VAR uniquement ; `&`/`OR` non short-circuit (bounds check avant `s[i]`).
+- `examples/DateDemo.Mod` + `tests/expected/DateDemo.txt` (valeurs vérifiées vs `date -u` : 0→1970-01-01 jeu, 951782400→2000-02-29 mar, 2147483647→2038-01-19 03:14:07, -86400→1969-12-31 mer, roundtrip exact, +1j depuis 2000-02-29 → 2000-03-01, diffdays=11016, Parse 2026-12-16 17:05:09 → mer(3), 2026-02-30 rejeté). DateDemo dans TESTS_LIST. obc == OC byte-identique sur Dates.Mod ; VM.Mod et natif (ob2c+gcc) OK.
+- Docs : `docs/modules/Dates.md`, README modules, SYSTEM.md, LANGAGE.md, TODO.md (livré vs proposé).

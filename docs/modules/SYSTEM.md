@@ -13,6 +13,7 @@ Builtin (ext). Tout est en `LONGINT` (64 bits) sauf indication.
 | `ARGC(): INTEGER` | nb d'arguments (hors argv[0]) |
 | `ARGV(i: INTEGER; VAR buf: ARRAY OF CHAR)` | argument i (0 = chemin du programme) |
 | `TICKS(): LONGINT` | horloge en millisecondes |
+| `TIME(): LONGINT` | temps Unix en secondes (UTC, depuis 1970-01-01 ; 16/12) — voir `Dates.Mod` |
 | `EXIT(code: INTEGER)` | termine avec ce code |
 | `GETENV(name: ARRAY OF CHAR; VAR buf: ARRAY OF CHAR): BOOLEAN` | lit une variable d'environnement |
 | `GC(): LONGINT` | force le GC mark-sweep, retourne le tas utilisé (cellules) |

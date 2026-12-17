@@ -1127,6 +1127,9 @@ void callBuiltin(VM *vm, int id, int base, int nparams) {
     case 100: /* SYSTEM.HEAPCAP(): capacity of the VM heap in cells (floor from props/env; grows x2) */
       vm->stack[base] = (Cell)vm->heapCap;
       break;
+    case 117: /* SYSTEM.TIME(): LONGINT — Unix time, UTC seconds since 1970-01-01 (16/12) */
+      vm->stack[base] = (Cell)(int64_t)time(NULL);
+      break;
     case 116: /* SYSTEM.STACKCAP(): capacity of the value stack in cells (10/12, floor from OBERON_STACK/props; grows x2) */
       vm->stack[base] = (Cell)vm->stackCap;
       break;
@@ -1245,6 +1248,7 @@ int builtinHasResult(int id) {
     case 99: /* SYSTEM.VAL (defensive) */
     case 100: /* SYSTEM.HEAPCAP */
     case 116: /* SYSTEM.STACKCAP (10/12) */
+    case 117: /* SYSTEM.TIME (16/12) */
     case 101: case 102: case 103: /* RUN / CAPTURE / PIPE */
     case 115: /* SYSTEM.GC */
     case 104: case 105: case 106: case 107: case 108: case 109: /* Net with result */

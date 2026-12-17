@@ -35,6 +35,7 @@ Un fichier par module. Convention :
 | `MathLib` | [MathLib.md](MathLib.md) | arithmétique (exemple d'import/export) |
 | `Xdr` | [Xdr.md](Xdr.md) | codec XDR (RFC 4506) pur Oberon pour `Net` |
 | `Sqlite` | [Sqlite.md](Sqlite.md) | accès SQLite3 via FFI (`sqlite3.dll` / `libsqlite3`) |
+| `Dates` | [Dates.md](Dates.md) | dates/heures : conversions Unix ↔ civil, format/parse `YYYY-MM-DD HH:MM:SS`, heure locale (16/12) |
 
 ## Modules internes (auto-hébergement, dans `selfhost/`)
 

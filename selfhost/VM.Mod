@@ -83,6 +83,7 @@ CONST
   B_PROC_RUN = 101; B_PROC_CAPTURE = 102; B_PROC_PIPE = 103;  (* subprocesses (proc_glue.c) *)
   B_SYS_GC = 115;  (* SYSTEM.GC(): collecte le tas invité (VmGC, 06/12), retourne heapUsed *)
   B_SYS_STACKCAP = 116;  (* 10/12: capacité de la pile des valeurs invité, en cellules *)
+  B_SYS_TIME = 117;  (* 16/12: SYSTEM.TIME(): LONGINT — temps Unix (secondes UTC) *)
   B_NET_LISTEN = 104; B_NET_ACCEPT = 105; B_NET_CONNECT = 106; B_NET_UDPBIND = 107;
   B_NET_SEND = 108; B_NET_RECV = 109; B_NET_SENDTO = 110; B_NET_RECVFROM = 111;
   B_NET_CLOSE = 112; B_NET_TIMEOUT = 113; B_NET_GETPORT = 114;  (* module Net (net_glue.c) *)
@@ -1245,7 +1246,7 @@ BEGIN
   CASE id OF
     20, 21, 23, 25, 27, 28, 29, 31, 32,
     40, 41, 42, 43, 44, 45, 46, 47, 49, 51, 52, 53, 54,
-    80, 81, 82, 84, 86, 88, 90, 91, 92, 95, 96, 99, 100, 101, 102, 103, 116: RETURN 1  (* + HEAPCAP/STACKCAP, RUN/CAPTURE/PIPE *)
+    80, 81, 82, 84, 86, 88, 90, 91, 92, 95, 96, 99, 100, 101, 102, 103, 116, 117: RETURN 1  (* + HEAPCAP/STACKCAP/TIME, RUN/CAPTURE/PIPE *)
   | 104, 105, 106, 107, 108, 109, 110, 111, 113, 114: RETURN 1              (* Net with result *)
   | 115: RETURN 1                                                       (* SYSTEM.GC: has result (nparams 0 = ELSE) *)
   ELSE RETURN 0
@@ -1364,6 +1365,7 @@ BEGIN
   | 98: MemWrite(stack[base], stack[base+1])                                  (* SYSTEM.PUT *)
   | 100: stack[base] := heapCap                                              (* SYSTEM.HEAPCAP: guest heap capacity (grows x2) *)
   | 116: stack[base] := stackCap                                             (* 10/12: SYSTEM.STACKCAP: guest value-stack capacity (grows x2) *)
+  | 117: stack[base] := SYSTEM.TIME()                                         (* 16/12: SYSTEM.TIME: Unix time (UTC seconds) *)
   | 115: VmGC(); stack[base] := heapUsed                                     (* SYSTEM.GC (06/12): collecte le tas invité, retourne heapUsed *)
   | 101: RefToStr(stack[base], nm); stack[base] := SYSTEM.RUN(nm)            (* RUN(cmd): exit code *)
   | 102: RefToStr(stack[base], nm);                                           (* CAPTURE(cmd, VAR out, VAR err) *)
