@@ -101,11 +101,13 @@
 - [x] proc_glue.c POSIX validée (fork/dup2/sh -c, ProcRun OK)
 - [x] Optionnel : WSL2 + `apt install libsdl2-dev` pour préparer le projet `oberon-gui`
 
-## 🌀 Concurrence / coroutines — décision en attente (05/12, après relecture de Ben-Ari « Principles of Concurrent Programming »)
+## 🌀 Concurrence / coroutines — ✅ DÉCISION PRISE le 16/12 : **option 3, un thread OS = une instance VM indépendante**
 
-- Modèles évalués : (1) coroutines coopératives `Cor.Transfer` — déterministes, sans verrous, idéales pour les exemples pédagogiques et les tests reproductibles (exemples drafted : philosophes avec arbitre, pipeline lecteur→milieu→afficheur sur fichier) ; (2) green threads préemptifs (switch toutes les K instructions dans `vmRun`) — mono-thread mais entrelacement non déterministe ; (3) vrais threads OS.
-- Option 3 « threads partageant le tas » = lourd (VM réentrant + mutex + free-list sûre). Variante légère retenue si besoin : **un thread OS = une instance VM indépendante**, communication via `Net` (sockets) ou `SYSTEM.PIPE` — aucun changement de la boucle d'interprétation, juste un trampoline `SYSTEM.THREADCREATE` dans le runtime. Niveau au-dessus déjà dispo : `SYSTEM.RUN/CAPTURE/PIPE` (processus OS).
-- Exemples de programmes rédigés en réflexion (voir journal.md 05/12) : `Dining.Mod` (5 philosophes + butler round-robin) et `Pipeline.Mod` (reader ch-1 → middle ch+1 → writer affiche).
+- Modèles évalués : (1) coroutines coopératives `Cor.Transfer` — **impossible dans VM.Mod** (l'état de l'interpréteur est la pile d'appels Oberon ; sans CPS on ne peut pas geler une procédure) ; (2) green threads préemptifs — **rejeté** (entrelacement non déterministe → tests non reproductibles, + coût dans la boucle hot) ; (3) **un thread OS = une VM indépendante, communication par messages** — retenu.
+- Avantages de 3 : zéro instruction ajoutée à la boucle d'interprétation (pas de ralentissement d'obvm — à vérifier avec Bench/Queens avant/après) ; GC mono-thread par instance, aucune mutex sur la free-list ; pas de fork de projet (juste un builtin dans le runtime + `lib/Threads.Mod`) ; VM.Mod hérite du builtin via l'hôte.
+- 📌 **PENSE-BÊTE : shm / sémaphores OS plus tard** — pas de mémoire partagée entre instances au départ ; communication par canaux (ring buffer C + condvar, builtins `CHAN*`) ou `Net`/`SYSTEM.PIPE`. Si besoin un jour de vrai shared memory cross-process : sémaphores nommés OS + segment mmap dédié (hors tas GC).
+- À implémenter : builtins `THREADCREATE(procval) → handle`, `THREADJOIN(handle) → code`, canaux `CHANOPEN/CHANSEND/CHANRECV/CHANCLOSE` (bloquants) ; `lib/Threads.Mod` (`Thread`, `Start`, `Join`, `Channel`) ; exemples déterministes : `Pipeline.Mod` (reader ch-1 → middle ch+1 → afficheur), `Dining.Mod` (5 philosophes + arbitre).
+- Niveau au-dessus déjà dispo : `SYSTEM.RUN/CAPTURE/PIPE` (processus OS). Exemples rédigés en réflexion le 05/12 (voir journal.md).
 
 ## 🗑️ GC précis à refs taguées — ✅ phases 1+3 faites le 06/12 (389/389), voir docs/GC.md §9
 

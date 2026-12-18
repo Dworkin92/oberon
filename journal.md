@@ -715,3 +715,10 @@ Codes d'exceptions `EX_*` dans ob.h, miroirs dans `lib/Exceptions.Mod`.
 - **`lib/Hash.Mod`** : `FNV1a64` + `SHA1`/`SHA1Hex` en LONGINT masqué 32 bits. 3 bugs corrigés : RotL32 devait masquer x AVANT le shift (bits de signe), extraction digest = shift droit `LSH(h, 8*i-24)`, hex haut `v DIV 16` ≥ 10. Vecteurs sha1sum exacts (abc/""/fox). Piège documenté : `CHR` exige INTEGER, indices INTEGER.
 - **`lib/Ini.Mod`** : lecteur .props/.ini (commentaires #/;, sections `[s]` → clés `s.cle`, trim, 512 entrées max) via Files+Strings. `Strings.Pos` est **0-based** (doc Strings.md corrigée). `=` sur chaînes interdit → `Strings.Equal`. Tableaux locaux non initialisés → compteur explicite, pas `s[Len(s)]:=`.
 - 4 exemples dans TESTS_LIST (RandomDemo, Base64Demo, HashDemo, IniDemo) + expected ; obc == OC byte-identique sur les 4 modules. Docs : `docs/modules/{Random,Base64,Hash,Ini}.md`.
+
+## 16/12/2026 (soir 5) — décision concurrence : option 3 (thread OS = instance VM indépendante)
+
+- Relecture de la discussion Ben-Ari : (1) coroutines coopératives impossibles dans VM.Mod sans CPS ; (2) green threads préemptifs rejetés (non-déterminisme des tests + coût boucle hot) ; (3) **retenu** : un thread OS = une instance VM indépendante, communication par messages (canaux C ring buffer + condvar, ou Net/PIPE).
+- Aucun impact perf sur la boucle d'interprétation (builtin appelé rarement) — à mesurer Bench/Queens avant/après. Pas de fork de projet.
+- PENSE-BÊTE posé dans TODO.md : shm/sémaphores OS cross-process = plus tard (segment mmap dédié hors tas GC).
+- Plan : builtins THREADCREATE/THREADJOIN + CHAN*, lib/Threads.Mod, exemples Pipeline.Mod + Dining.Mod déterministes.
