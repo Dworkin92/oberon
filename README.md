@@ -91,6 +91,7 @@ La structure du projet est la suivante :
      AUTOHEBERGEMENT.md     feuille de route : VM/compilateur auto-hébergés en Oberon
      FFI.md                 accès aux librairies C (SYSTEM 80–95), exemples, portabilité
      INSTALL.md             pré-requis, build, installation OBERON_HOME, manuel des commandes
+     modules/               documentation sur chacun des modules de la bibliothèque accompagnant le langage
    Makefile                 build racine (Linux / MSYS2) ; build.cmd = idem pour Windows (cmd.exe)
    build/                   OBERON_HOME local, produit par make / build.cmd :
      bin/                   obci, obvm, obdis, ob2c (bootstrap C) + OC, VM (compilateur et VM
@@ -99,7 +100,9 @@ La structure du projet est la suivante :
                             + modules lib/ et selfhost/ précompilés (.Mod/.obc)
      include/               headers publics pour compiler le C généré (-Ibuild/include)
      gen/ obj/              C généré (OC/VM) et .o intermédiaires
-   lib/                     bibliothèque de modules réutilisables (MathLib, Strings, Lists, DLists, Stack, Queue, HashMap, BigSet, Json, Sqlite, Xdr, Dates, Random, Base64, Hash, Ini, Exceptions — voir docs/modules/)
+   lib/                     bibliothèque de modules réutilisables (MathLib, Strings, Lists, DLists,
+                            Stack, Queue, HashMap, BigSet, Json, Sqlite, Xdr, Dates, Random, Base64,
+                            Hash, Ini, Exceptions — voir docs/modules/)
    bootstrap/               stage-0 : la chaîne d'outils 100 % C (sources uniquement)
      src/                   obc / obvm / obdis / ob2c + runtime partagé rt.[ch]
                             + ffi_glue.c (FFI SYSTEM ids 80–95 : LOADLIB/SYMBOL/CALLC/...)
@@ -118,9 +121,7 @@ La structure du projet est la suivante :
 ```
 
 Actuellement, aussi bien le bootstrap que le module de compilationi auto-hébergé, produisent
-le même bytecode obc à l'octet prêt. Nous sommes maintenant dans un état stabilisé  dans
-lequel nous pouvons ne plus avoir à répercuter les modifications apportées à OC.Mod dans
-le bootstrap 
+le même bytecode obc à l'octet prêt.
 
 ## VM auto-hébergée (`selfhost/VM.Mod`)
 
@@ -344,7 +345,6 @@ Détail complet : `bootstrap/src/ob.h` (enum des opcodes) et `obdis.exe` pour le
 
 ### Limitations (v1)
 
-- Pas de `WITH`, pas de `DISPOSE`, pas de GC (`NEW` n'est jamais libéré).
 - Records uniquement via pointeurs (`VAR r: Rec` est refusé ; utiliser `POINTER TO Rec` + `NEW`).
 - Tableaux d'éléments scalaires/pointeurs uniquement (pas de `ARRAY OF Record` en ligne).
 - Open arrays (`ARRAY OF T`) en paramètres formels, et — depuis le 02/12 — aussi en déclaration de type pour `NEW(p, n)` (`POINTER TO ARRAY OF T`) ; `LEN(a, 0)` donne la taille réelle passée (ex. `bootstrap/examples/OpenArr.Mod`, `NewN.Mod`).
@@ -363,24 +363,64 @@ Si seul `M.Mod` est trouvé, il est compilé à la volée en `M.obc` à côté d
 
 ## Exemples (`bootstrap/examples/`)
 
-- `Hello`,
-- `Factorial` (récursion),
-- `Arrays` (tri à bulles, tableau 2D, `LEN`),
-- `Records` (listes chaînées, `NEW`, extension de record, `IS`/garde),
-- `Sets` (`INCL/EXCL/IN/opérations`),
-- `Control` (`WHILE/REPEAT/FOR BY/CASE`),
-- `UseMath` + `MathLib` (import, symboles exportés `*`, variable globale exportée),
-- `Nested` (procédures imbriquées + liens statiques + `VAR`),
-- `Primes` (crible),
-- `Echo` (entrée clavier),
-- `Sem` (sémantique DIV/MOD/ENTIER/FLOOR/chaînes/HALT),
-- `Longint` (64 bits),
-- `Bytes` (I/O octet brut),
-- `FilesDemo` (module `Files` : créer/écrire/lire/seek/supprimer un fichier binaire),
-- `SysDemo` (module `SYSTEM` : arguments programme `ARGC/ARGV`, opérateurs bit à bit 64 bits `BAND/BOR/BXOR/BNOT/LSH/ROT/BIT`, horloge `TICKS`),
-- `StringsDemo` (bibliothèque `lib/Strings`),
-- `UseMath` importe `MathLib` via `lib/`,
-- `DynArr` (`NEW`/`DISPOSE` sur `POINTER TO ARRAY OF T`, free-list, passage à paramètres ouverts),
-- `RealConv` (conversion implicite `INTEGER`→`REAL` : `7/2 = 3.5`),
-- `WithDemo` (`WITH p: T DO … END` avec check de type runtime).
+Liste générée depuis `TESTS_LIST` dans `bootstrap/tests/run_tests.sh` (57 exemples, chacun compilé et exécuté dans les 8 phases de la suite de tests) :
 
+- `Hello`
+- `Factorial` (récursion)
+- `Arrays` (tri à bulles, tableau 2D, LEN)
+- `Records` (listes chaînées, NEW, extension, IS)
+- `Sets` (INCL/EXCL/IN/opérations)
+- `Control` (WHILE/REPEAT/FOR BY/CASE)
+- `CaseLabels` (labels CASE locaux)
+- `OpenArr` (tableaux ouverts)
+- `UseMath` (import de lib/ (MathLib))
+- `StringsDemo` (lib/Strings)
+- `Nested` (procédures imbriquées, liens statiques, VAR)
+- `Primes` (crible)
+- `Sem` (DIV/MOD/ENTIER/FLOOR/HALT)
+- `Queens` (8 dames = 92 solutions (bench aussi))
+- `Longint` (64 bits)
+- `FilesDemo` (module Files (binaire))
+- `DynArr` (NEW/DISPOSE sur POINTER TO ARRAY OF T)
+- `RealConv` (INTEGER→REAL implicite)
+- `WithDemo` (WITH multi-gardes + check runtime)
+- `ProcVar` (types procéduraux)
+- `Closure` (closures (snapshot de frame))
+- `RecVar` (records en ligne, VAR record, ARRAY OF RECORD)
+- `WhileElsif` (WHILE/ELSIF)
+- `TypeCase` (CASE de type)
+- `CapDemo` (CAP)
+- `SqlDemo` (SQLite via FFI (lib/Sqlite))
+- `Fwd` (déclarations forward)
+- `BytePack` (BYTE + PACK/UNPK)
+- `MinMax` (min/max génériques (ANY))
+- `SysAdr` (SYSTEM.ADR/GET/PUT/VAL)
+- `NewN` (NEW(p, n))
+- `HeapGrow` (tas extensible (OBERON_HEAP/props))
+- `ProcRun` (sous-processus SYSTEM.RUN/CAPTURE/PIPE)
+- `NetDemo` (sockets TCP/UDP loopback (builtin Net + lib/Xdr))
+- `ListDemo` (lib/Lists)
+- `MapDemo` (lib/HashMap)
+- `SetDemo` (lib/BigSet (crible N=10000))
+- `DeepRec` (grosse pile de frames (OBERON_STACK))
+- `RealT` (REAL (PACK/UNPK, bits))
+- `XModC` (types cross-module (v2 .obc))
+- `XAlC` (alias de types cross-module)
+- `XConst` (constantes qualifiées)
+- `XFnW` (champ sur résultat de fonction)
+- `XInc` (INC/DEC étendu)
+- `SDemo2` (lib/Strings (2))
+- `SDemo3` (lib/Strings (3))
+- `DListDemo` (lib/DLists)
+- `StackDemo` (lib/Stack)
+- `QueueDemo` (lib/Queue)
+- `JsonDemo` (lib/Json)
+- `TryRaise` (RAISE)
+- `TryCatch` (TRY/CATCH/FINALLY)
+- `DateDemo` (lib/Dates (SYSTEM.TIME))
+- `RandomDemo` (lib/Random (splitmix64))
+- `Base64Demo` (lib/Base64)
+- `HashDemo` (lib/Hash (FNV-1a64 + SHA-1))
+- `IniDemo` (lib/Ini (.props))
+
+Exemples hors suite (outils/manuels) : `Bench` (perfs), `GcStress` (GC), `HeapProp` (props heap), `LexDump` (lexeur), `Echo` (stdin).
