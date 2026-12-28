@@ -76,7 +76,7 @@
 
 - [x] **Bibliothèque de structures de données en pur Oberon** (`lib/`, d'après les bouquins d'algorithmique de Wirth) : listes chaînées (`lib/Lists.Mod`), dictionnaire / hash map (`lib/HashMap.Mod`), et **ensembles au-delà de 32 éléments** ✅ **10/12 : `lib/BigSet.Mod`** (bitset sur `ARRAY OF LONGINT`, 64 bits/mot, croissance auto — le `SET` 0..31 du rapport reste tel quel) + `examples/SetDemo.Mod` (crible d'Ératosthène N=10000 → 1229 premiers). Restent : listes doublement chaînées (`lib/DLists.Mod`), pile (`lib/Stack.Mod`), file FIFO (`lib/Queue.Mod`). Modules testables unitairement via `examples/` + `tests/expected/`.
 - [ ] Monter les tailles heap de `VM.Mod` (CONST) pour les grosses compilations
-- [ ] GC ou free-list propre (aujourd'hui `NEW` n'est jamais libéré)
+- [x] GC mark-sweep précis à refs taguées — fait le 06/12 (phases 1+3, voir section 🗑️ ci-dessous et `docs/GC.md`) ; `DISPOSE` = free-list en prime
 - [x] `WITH`, `DISPOSE` prédéfinis ✅ ; `MIN`/`MAX` prédéfinis ✅ (29/11, OP_IMIN..OP_FMAX = 90..95)
 - [x] `&`/`OR` **court-circuitants** ✅ (29/11, ext : JZ/JNZ + branche constante, sémantique Wirth-2)
 - [x] Benchmarks officiels VM.Mod natif vs obvm dans le README (Bench 20M : obvm C 2642 ms ; VM.Mod natif 141124 ms → 93078 ms après fusion de peephole au chargement, 29/11))
