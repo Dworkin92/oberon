@@ -370,7 +370,7 @@ les DLL sont chargées **à l'exécution**, aucun link statique). Exemple comple
 `lib/Sqlite.Mod` = binding **pur Oberon** de `sqlite3.dll` au-dessus de ce FFI
 (`LOADLIB` → `SYMBOL` × 10 → `CALLC`/`CSTR`/`MALLOC`/`PEEK`), testé par
 `examples/SqlDemo.Mod`. Voir aussi la sémantique des bodies de modules :
-le body (proc 0) de **chaque** module chargé tourne au démarrage, dépendances d'abord.
+le corps (proc 0) de **chaque** module chargé tourne au démarrage, dépendances d'abord.
 
 **Restrictions du FFI** :
 - `CALLC` : max **8 arguments** ; `CALLCA` : max **32 arguments** (via tableau), tous
