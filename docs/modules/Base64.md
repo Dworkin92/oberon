@@ -13,8 +13,15 @@ caractère vaut un octet (0..255) — permet de passer des données binaires.
 
 ## Notes
 
-- Pas de constante chaîne nommée dans le dialecte : l'alphabet est une `VAR` de module
-  initialisée par `COPY` dans le body.
+- **Pourquoi l'alphabet est une `VAR` et pas une `CONST` ?** Le dialecte n'accepte pas
+  les constantes chaîne nommées : `CONST ALPHA = "ABC…";` est rejeté par le compilateur
+  (« expected constant expression, got string »). On déclare donc une variable de
+  module `VAR ALPHA: ARRAY 65 OF CHAR;` et on la remplit dans le corps du module
+  (qui s'exécute au chargement) :
+  ```oberon
+  BEGIN COPY("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", ALPHA)
+  END Base64.
+  ```
 - Vérifié contre `base64` coreutils : `"Hello, Oberon!"` → `SGVsbG8sIE9iZXJvbiE=`,
   `"Hi"` → `SGk=`, `"A"` → `QQ==`, octets `00 FF 10` → `AP8Q`
   (voir `examples/Base64Demo.Mod`).
