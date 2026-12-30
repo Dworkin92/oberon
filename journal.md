@@ -692,7 +692,7 @@ Codes d'exceptions `EX_*` dans ob.h, miroirs dans `lib/Exceptions.Mod`.
   (longjmp). GC : `pendingExc` est une racine. rtLeaveFrame dépile les handlers du frame.
   Pièges : copier le Handler avant rtPushH (realloc) ; NE PAS détruire la ligne setjmp avec sed.
 - **parser.c / OC.Mod** : `TRY stmts [CATCH e DO stmts] [FINALLY stmts] END`, `RAISE [expr]`
-  (bare RAISE = re-raise dans CATCH). Layout : `OP_TRY Lc Lf; body; POPH; JMP Lf; Lc: STORE_LOCAL e; catch; POPH; Lf: fin; ENDFIN`. Variable CATCH = local ANY ; **piège** : dans le body du module (level 0) une variable nommée est un global — d'où le flag `forceLocal` sur Obj (parser.c + OC.Mod). Byte-identique obc == OC vérifié (T0-T7, TryRaise/TryCatch) ; point fixe OC3==OC et VM2==VM OK.
+  (bare RAISE = re-raise dans CATCH). Layout : `OP_TRY Lc Lf; corps; POPH; JMP Lf; Lc: STORE_LOCAL e; catch; POPH; Lf: fin; ENDFIN`. Variable CATCH = local ANY ; **piège** : dans le corps du module (level 0) une variable nommée est un global — d'où le flag `forceLocal` sur Obj (parser.c + OC.Mod). Byte-identique obc == OC vérifié (T0-T7, TryRaise/TryCatch) ; point fixe OC3==OC et VM2==VM OK.
 - **ob2c / OC -c (natif)** : un `setjmp` par site OP_TRY dans le C généré ; `rtRaise` longjmpe
   vers le `jb` du handler (`raiseVal` 1=CATCH, 2=FINALLY). Testé PASS-C/PASS-EMBED.
 - **VM.Mod** : handlers H_OP_TRY/POPH/RAISE/ENDFIN, pile hCatch/hFin/hSp/hFp, `RtRaise`/`RtError`
@@ -711,7 +711,7 @@ Codes d'exceptions `EX_*` dans ob.h, miroirs dans `lib/Exceptions.Mod`.
 ## 16/12/2026 (soir 4) — lib/ complétée : Random, Base64, Hash, Ini (pur Oberon)
 
 - **`lib/Random.Mod`** : splitmix64, `Seed/Next/Range/Real`, graine auto = `SYSTEM.TIME()`. Constantes en décimal signé (hex ≥ 2^63 clampé par strtoll). Bug trouvé : `Seed` faisait `state := Next()` (écrasait l'état) → corrigé avec `dummy`. Vérifié vs Python (Seed 42 → 5864683652738197768, …).
-- **`lib/Base64.Mod`** : `Encode/Decode/EncLen` RFC 4648. Pas de const chaîne nommée → alphabet en VAR module + `COPY` dans le body. Vérifié vs `base64` coreutils. Decode : groupes de 4, `=` seulement en fin de dernier groupe, sinon -1.
+- **`lib/Base64.Mod`** : `Encode/Decode/EncLen` RFC 4648. Pas de const chaîne nommée → alphabet en VAR module + `COPY` dans le corps. Vérifié vs `base64` coreutils. Decode : groupes de 4, `=` seulement en fin de dernier groupe, sinon -1.
 - **`lib/Hash.Mod`** : `FNV1a64` + `SHA1`/`SHA1Hex` en LONGINT masqué 32 bits. 3 bugs corrigés : RotL32 devait masquer x AVANT le shift (bits de signe), extraction digest = shift droit `LSH(h, 8*i-24)`, hex haut `v DIV 16` ≥ 10. Vecteurs sha1sum exacts (abc/""/fox). Piège documenté : `CHR` exige INTEGER, indices INTEGER.
 - **`lib/Ini.Mod`** : lecteur .props/.ini (commentaires #/;, sections `[s]` → clés `s.cle`, trim, 512 entrées max) via Files+Strings. `Strings.Pos` est **0-based** (doc Strings.md corrigée). `=` sur chaînes interdit → `Strings.Equal`. Tableaux locaux non initialisés → compteur explicite, pas `s[Len(s)]:=`.
 - 4 exemples dans TESTS_LIST (RandomDemo, Base64Demo, HashDemo, IniDemo) + expected ; obc == OC byte-identique sur les 4 modules. Docs : `docs/modules/{Random,Base64,Hash,Ini}.md`.

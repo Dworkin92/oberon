@@ -16,7 +16,7 @@ natif ob2c `--embed` autonome, **natif OC `-c` (PASS-OCC)**, VM.Mod sur obvm,
 VM.Mod natif) + phases **PASS-OC** (cmp du .obc produit par OC.Mod vs stage-0).
 Dont `SqlDemo.Mod` (SQLite via **FFI pur Oberon** : `lib/Sqlite.Mod` au-dessus de
 `SYSTEM.CALLC/LOADLIB/SYMBOL` ids 80–89, glue C `src/ffi_glue.c`, DLL `sqlite3.dll` chargée à
-l'exécution). Sémantique : le body de chaque module chargé tourne au démarrage (dépendances
+l'exécution). Sémantique : le corps de chaque module chargé tourne au démarrage (dépendances
 d'abord) — `rtEnterBody` chaîné, idem ob2c généré et VM.Mod. Groupe A du TODO terminé ✅,
 **groupe B (OC.Mod → bytecode) terminé ✅** : types procéduraux + closures + threaded code
 + records en ligne / `VAR` record / `ARRAY OF RECORD` + conformité Oberon-07 (`WHILE...ELSIF`,
@@ -180,8 +180,8 @@ Runtime C : pile `Handler{catchPc,finPc,sp,fp,jb}` + `rtRaise` (longjmp `resumeJ
 `*jb` C généré — un `setjmp` par site TRY dans ob2c/OC -c) ; erreurs runtime → `vmRuntimeErrorC`
 (code) ; **`vmRun(VM * volatile vm)` obligatoire** (longjmp) ; GC : `pendingExc` racine ;
 rtLeaveFrame dépile les handlers du frame. **parser.c/OC.Mod** : layout
-`OP_TRY Lc Lf; body; POPH; JMP Lf; Lc: STORE_LOCAL e; catch; POPH; Lf: fin; ENDFIN`, byte-identique
-vérifié ; piège : variable CATCH dans le body du module = **local de frame**, pas global
+`OP_TRY Lc Lf; corps; POPH; JMP Lf; Lc: STORE_LOCAL e; catch; POPH; Lf: fin; ENDFIN`, byte-identique
+vérifié ; piège : variable CATCH dans le corps du module = **local de frame**, pas global
 (flag `forceLocal` sur Obj). **VM.Mod** : `RtRaise` retourne normalement → flag `raised` +
 `raiseSp` restauré dans la boucle principale, `RETURN` après chaque `RtError` dans les handlers ;
 F_* fusions décalés à 101..127. Exemples `TryRaise`/`TryCatch` dans TESTS_LIST (toutes phases).
